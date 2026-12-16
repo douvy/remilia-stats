@@ -39,6 +39,9 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // The user was deleted upstream. Not worth retrying.
 class NotFoundError extends Error {}
 
+// Still rate limited after every retry.
+class RateLimitError extends Error {}
+
 async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unknown> {
   let lastError: Error = new Error('no attempts made');
 
@@ -55,8 +58,11 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unkno
       if (response.status === 404) {
         throw new NotFoundError(`HTTP 404: ${response.statusText}`);
       }
+      if (response.status === 429) {
+        throw new RateLimitError('HTTP 429');
+      }
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+        throw new Error(`HTTP ${response.status}`);
       }
 
       return await response.json();
@@ -283,6 +289,8 @@ export interface SyncRunSummary {
   fetched: number;
   failed: number;
   gone: number;
+  rateLimited: number;
+  errors: Record<string, number>;
   trackedUsers: number;
   leaderboardUsers: number;
   durationMs: number;
@@ -322,7 +330,10 @@ export async function syncProfiles(
 
   console.log(`🚀 Refreshing ${batch.length} of ${new Set([...usernames.map(u => u.toLowerCase()), ...Object.keys(records)]).size} users`);
 
-  const summary = { attempted: 0, fetched: 0, failed: 0, gone: 0 };
+  const summary = { attempted: 0, fetched: 0, failed: 0, gone: 0, rateLimited: 0 };
+  // Failure reason -> count, kept in the run summary so /api/health history
+  // shows why fetches failed without needing the function logs
+  const errors: Record<string, number> = {};
 
   for (let i = 0; i < batch.length; i += CHUNK_SIZE) {
     if (Date.now() - startTime > budgetMs) {
@@ -332,6 +343,7 @@ export async function syncProfiles(
 
     const chunk = batch.slice(i, i + CHUNK_SIZE);
     const updates: UserRecords = {};
+    let rateLimited = false;
 
     for (let j = 0; j < chunk.length; j += CONCURRENCY_LIMIT) {
       await Promise.all(chunk.slice(j, j + CONCURRENCY_LIMIT).map(async (key) => {
@@ -344,11 +356,16 @@ export async function syncProfiles(
           if (error instanceof NotFoundError) {
             updates[key] = { at, gone: true };
             summary.gone++;
+          } else if (error instanceof RateLimitError) {
+            // Record left untouched, so the user is first in line next run
+            rateLimited = true;
+            summary.rateLimited++;
           } else {
             // Keep the last good stats; the user comes round again next cycle
             updates[key] = { ...records[key], at };
             summary.failed++;
-            console.error(`Failed to fetch ${key}: ${error instanceof Error ? error.message : error}`);
+            const reason = error instanceof Error ? (error.name === 'TimeoutError' ? 'timeout' : error.message) : 'unknown';
+            errors[reason] = (errors[reason] ?? 0) + 1;
           }
         }
       }));
@@ -358,13 +375,20 @@ export async function syncProfiles(
     await saveRecords(redis, updates);
     Object.assign(records, updates);
 
+    // The API has had enough for now. Stopping here beats burning through
+    // the rest of the batch on requests that will all be refused.
+    if (rateLimited) {
+      console.warn(`⏸️ Rate limited after ${summary.attempted} of ${batch.length} users, stopping this run`);
+      break;
+    }
+
     if (i + CHUNK_SIZE < batch.length) await sleep(CHUNK_DELAY_MS);
   }
 
   // Nothing fetched means the API is down or blocking us. Leave the stored
   // leaderboard and its timestamp alone so the health check goes stale.
   if (summary.fetched === 0 && summary.gone === 0) {
-    throw new Error(`Sync fetched 0 of ${summary.attempted} profiles`);
+    throw new Error(`Sync fetched 0 of ${summary.attempted} profiles: ${JSON.stringify({ rateLimited: summary.rateLimited, errors })}`);
   }
 
   const leaderboard = buildLeaderboard(records);
@@ -374,6 +398,7 @@ export async function syncProfiles(
 
   const result: SyncRunSummary = {
     ...summary,
+    errors,
     trackedUsers: Object.keys(records).length,
     leaderboardUsers: leaderboard.length,
     durationMs: Date.now() - startTime,
