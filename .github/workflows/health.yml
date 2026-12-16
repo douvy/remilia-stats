@@ -1,10 +1,10 @@
 name: health
 
-# Runs 30 minutes after each scheduled sync (vercel.json: every 4 hours).
+# The sync runs every 30 minutes (vercel.json). This checks on it every 4 hours.
 # A failed run emails the repo owner through GitHub's own notifications.
 on:
   schedule:
-    - cron: "30 */4 * * *"
+    - cron: "20 */4 * * *"
   workflow_dispatch:
 
 permissions: {}

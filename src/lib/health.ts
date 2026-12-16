@@ -1,5 +1,5 @@
-// The sync runs every 4 hours. Past 9 hours, two runs in a row have failed.
-export const STALE_AFTER_HOURS = 9;
+// The sync runs every 30 minutes. Past 2 hours, four runs in a row have failed.
+export const STALE_AFTER_HOURS = 2;
 
 export interface LeaderboardMeta {
   lastUpdated?: string;

@@ -1,39 +1,46 @@
-import { getRedisClient, parseStored, type RedisClient } from './redis';
+import { hashGetAll, hashSet, parseStored, type RedisClient } from './redis';
 import { normalizePfpUrl } from './pfp';
 import type { RemiliaProfile } from '@/types/remilia';
 import { parseSocialCredit } from './socialCredit';
 import { extractFriendHandles } from './friends';
-import { carryOverMissing } from './carryOver';
+import {
+  buildLeaderboard,
+  pickStalest,
+  seedRecords,
+  USER_RECORDS_KEY,
+  type UserRecord,
+  type UserRecords,
+  type UserStatsRecord,
+} from './rollingSync';
 
-interface LeaderboardUser {
-  username: string;
-  displayName: string;
-  pfpUrl: string;
-  beetles: number;
-  pokes: number;
-  socialCredit: number;
-  rank?: number;
-}
+// How the sync works
+//
+// Two small scheduled jobs replace one long all-or-nothing job:
+//   crawlUserList  - keeps the list of known usernames up to date
+//   syncProfiles   - every 30 minutes, refreshes the stalest PROFILE_BATCH_SIZE
+//                    users and rebuilds the leaderboard from every stored record
+//
+// Each user has one record in the `user-records` hash. A failed fetch keeps
+// the user's last good stats, so a bad run only delays some users. More users
+// means each one is refreshed a little less often, with no hard ceiling.
 
-interface SyncMetrics {
-  totalUsers: number;
-  successfulFetches: number;
-  failedFetches: number;
-  retryAttempts: number;
-  cacheHits: number;
-  startTime: number;
-}
+// 800 every 30 minutes refreshes ~9,300 users about every 6 hours, at a
+// request rate Remilia's API tolerates.
+const PROFILE_BATCH_SIZE = 800;
+const PROFILE_BUDGET_MS = 240000; // the function is allowed 300s
+const CHUNK_SIZE = 50; // profiles saved per write
+const CHUNK_DELAY_MS = 1500;
+const CONCURRENCY_LIMIT = 15;
+const MAX_RETRIES = 3;
+const SEEDED_FLAG_KEY = 'user-records-seeded';
 
-const USER_BATCH_SIZE = 50; // Conservative to avoid overwhelming API
-const RATE_LIMIT_DELAY = 1500; // Generous delay between batches
-const MAX_RETRIES = 3; // Handle rate limits with retries
-const CONCURRENCY_LIMIT = 15; // Lower concurrency to reduce burst rate
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // The user was deleted upstream. Not worth retrying.
 class NotFoundError extends Error {}
 
 async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unknown> {
-  let lastError: Error;
+  let lastError: Error = new Error('no attempts made');
 
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -45,17 +52,9 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unkno
         signal: AbortSignal.timeout(20000),
       });
 
-      if (response.status === 429) {
-        const delay = Math.min(RATE_LIMIT_DELAY * attempt, 10000);
-        console.warn(`Rate limited, waiting ${delay}ms (attempt ${attempt}/${retries})`);
-        await new Promise(resolve => setTimeout(resolve, delay));
-        continue;
-      }
-
       if (response.status === 404) {
         throw new NotFoundError(`HTTP 404: ${response.statusText}`);
       }
-
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
@@ -64,74 +63,40 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unkno
     } catch (error) {
       if (error instanceof NotFoundError) throw error;
       lastError = error as Error;
-
       if (attempt === retries) break;
 
-      const backoffDelay = Math.min(1000 * Math.pow(2, attempt - 1), 8000);
-      console.warn(`Fetch failed (attempt ${attempt}/${retries}): ${lastError.message}. Retrying in ${backoffDelay}ms`);
-      await new Promise(resolve => setTimeout(resolve, backoffDelay));
+      // Covers rate limits (429) as well as transient 403s and timeouts
+      await sleep(Math.min(1000 * Math.pow(2, attempt - 1), 8000));
     }
   }
 
-  throw lastError!;
+  throw lastError;
 }
 
-async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: RedisClient, gone: Set<string>): Promise<LeaderboardUser | null> {
-  // Check cache first - using separate namespace to avoid conflicts with profile endpoint
-  // v2: v1 entries were cached with socialCredit 0 after the API shape change
-  const cacheKey = `leaderboard-stats:v2:${username}`;
-  const cached = await redis.get(cacheKey);
+async function fetchUserStats(username: string): Promise<UserStatsRecord> {
+  const profile = await fetchWithRetry(
+    `https://www.remilia.net/api/profile/~${encodeURIComponent(username)}`
+  ) as Partial<RemiliaProfile> | null;
 
-  if (cached) {
-    metrics.cacheHits++;
-    return parseStored<LeaderboardUser>(cached);
-  }
+  if (!profile?.user) throw new Error('profile response has no user');
 
-  // Not in cache, fetch from API
-  try {
-    const profile = await fetchWithRetry(`https://www.remilia.net/api/profile/~${username}`) as Partial<RemiliaProfile> | null;
-
-    if (!profile?.user) {
-      console.warn(`Invalid profile structure for: ${username}`);
-      return null;
-    }
-
-    metrics.successfulFetches++;
-
-    // Cache ONLY raw stats (no rank fields) - ranks computed fresh every sync
-    const userProfile: LeaderboardUser = {
-      username: profile.user.username || username,
-      displayName: profile.user.displayName || username,
-      pfpUrl: normalizePfpUrl(profile.user.pfpUrl),
-      beetles: Number(profile.user.beetles) || 0,
-      pokes: Number(profile.user.pokes) || 0,
-      socialCredit: parseSocialCredit(profile.user.socialCredit),
-    };
-
-    // Cache for 5 hours (longer than 4hr sync interval)
-    // This ensures next sync uses cache, data refreshes every 2 sync cycles (8hrs)
-    await redis.set(cacheKey, JSON.stringify(userProfile), { ex: 18000 });
-
-    return userProfile;
-  } catch (error) {
-    metrics.failedFetches++;
-    if (error instanceof NotFoundError) gone.add(username);
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    console.error(`Failed to fetch profile for ${username}: ${errorMessage}`);
-    return null;
-  }
+  return {
+    username: profile.user.username || username,
+    displayName: profile.user.displayName || username,
+    pfpUrl: normalizePfpUrl(profile.user.pfpUrl),
+    beetles: Number(profile.user.beetles) || 0,
+    pokes: Number(profile.user.pokes) || 0,
+    socialCredit: parseSocialCredit(profile.user.socialCredit),
+  };
 }
 
 const FRIENDS_PAGE_SIZE = 50; // API maximum - anything larger silently falls back to 10
 // 1s between pages trips the API's rate limit after ~40 pages
 const FRIENDS_PAGE_DELAY = 2000;
-// Shared by all seed users. The crawl and the profile fetch run in the same
-// 13-minute function, and ~9,300 profiles need about 10 of those minutes.
-// A full crawl (~285 pages) therefore spans several sync runs.
+// Shared by all seed users. A full crawl (~285 pages) is rate-limited to
+// roughly 70 pages per run, so it spans several runs and resumes each time.
 const CRAWL_BUDGET_MS = 180000;
 const MIN_EXPECTED_USERS = 6500;
-
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Returns null when a rate-limit wait would run past the crawl deadline.
 async function fetchFriendsPage(seedUser: string, page: number, deadline: number): Promise<Response | null> {
@@ -157,12 +122,16 @@ async function fetchFriendsPage(seedUser: string, page: number, deadline: number
   }
 }
 
-export async function getAllUsers(redis: RedisClient, crawlBudgetMs = CRAWL_BUDGET_MS): Promise<string[]> {
+// Finds users by walking the friends lists of two well-connected accounts.
+// Always leaves the best known list in `user-list-backup`, which is what the
+// profile sync reads.
+export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BUDGET_MS): Promise<string[]> {
   // Check if we have a cached user list (valid for 24 hours)
+  // Present for 24 hours after a complete crawl: nothing to do until it expires
   const cachedList = await redis.get('user-list-cache');
   if (cachedList) {
     const usernames = parseStored<string[]>(cachedList);
-    console.log(`✅ Using cached user list (${usernames.length} users)`);
+    console.log(`✅ User list is fresh (${usernames.length} users)`);
     return usernames;
   }
 
@@ -273,195 +242,154 @@ export async function getAllUsers(redis: RedisClient, crawlBudgetMs = CRAWL_BUDG
     return foundUsernames;
   }
 
-  // Crawl is unfinished or came up short: use the last known good list,
-  // plus anyone new found so far.
+  // Crawl is unfinished or came up short: keep the last known good list and
+  // add anyone new found so far, so new users do not wait for a full crawl.
   console.warn(`⚠️ Crawl ${allComplete ? 'came up short' : 'not finished yet'} (${foundUsernames.length} users)`);
   const backup = await redis.get('user-list-backup');
   if (backup) {
     const backupList = parseStored<string[]>(backup);
     const merged = Array.from(new Set([...backupList, ...foundUsernames]));
-    console.log(`✅ Using backup user list (${backupList.length}) + ${merged.length - backupList.length} new`);
+    if (merged.length > backupList.length) {
+      await redis.set('user-list-backup', JSON.stringify(merged));
+    }
+    console.log(`✅ Backup user list (${backupList.length}) + ${merged.length - backupList.length} new`);
     return merged;
   }
   throw new Error(`Failed to fetch user list: only ${foundUsernames.length} users found (expected ${MIN_EXPECTED_USERS}+) and no backup available`);
 }
 
-/**
- * CLEAN APPROACH: Fetch all users, process what we can in time limit, save complete leaderboard
- * No multi-pass, no HTTP chaining, just simple and reliable
- */
-export default async function computeBeetlesLeaderboard(): Promise<LeaderboardUser[]> {
-  const redis = await getRedisClient();
-  const metrics: SyncMetrics = {
-    totalUsers: 0,
-    successfulFetches: 0,
-    failedFetches: 0,
-    retryAttempts: 0,
-    cacheHits: 0,
-    startTime: Date.now(),
+async function loadRecords(redis: RedisClient): Promise<UserRecords> {
+  const raw = await hashGetAll(redis, USER_RECORDS_KEY);
+  const records: UserRecords = {};
+  for (const [key, value] of Object.entries(raw)) {
+    records[key] = parseStored<UserRecord>(value);
+  }
+  return records;
+}
+
+async function saveRecords(redis: RedisClient, records: UserRecords): Promise<void> {
+  const entries = Object.entries(records);
+  for (let i = 0; i < entries.length; i += 500) {
+    await hashSet(
+      redis,
+      USER_RECORDS_KEY,
+      Object.fromEntries(entries.slice(i, i + 500).map(([key, record]) => [key, JSON.stringify(record)]))
+    );
+  }
+}
+
+export interface SyncRunSummary {
+  attempted: number;
+  fetched: number;
+  failed: number;
+  gone: number;
+  trackedUsers: number;
+  leaderboardUsers: number;
+  durationMs: number;
+}
+
+export async function syncProfiles(
+  redis: RedisClient,
+  { batchSize = PROFILE_BATCH_SIZE, budgetMs = PROFILE_BUDGET_MS }: { batchSize?: number; budgetMs?: number } = {}
+): Promise<SyncRunSummary> {
+  const startTime = Date.now();
+
+  const storedList = await redis.get('user-list-backup');
+  const usernames = storedList ? parseStored<string[]>(storedList) : [];
+
+  const records = await loadRecords(redis);
+
+  // One-time move from the old single-list storage. Guarded by a flag, not by
+  // "no records yet": profile views start writing records before the first run.
+  if (!(await redis.get(SEEDED_FLAG_KEY))) {
+    const existing = await redis.get('beetles-leaderboard');
+    if (existing) {
+      const seeded = seedRecords(parseStored<UserStatsRecord[]>(existing));
+      for (const key of Object.keys(seeded)) {
+        if (records[key]) delete seeded[key];
+      }
+      await saveRecords(redis, seeded);
+      Object.assign(records, seeded);
+      console.log(`🌱 Seeded ${Object.keys(seeded).length} user records from the stored leaderboard`);
+    }
+    await redis.set(SEEDED_FLAG_KEY, new Date().toISOString());
+  }
+
+  const batch = pickStalest(usernames, records, batchSize);
+  if (batch.length === 0) {
+    throw new Error('No users to sync: the user list and the user records are both empty');
+  }
+
+  console.log(`🚀 Refreshing ${batch.length} of ${new Set([...usernames.map(u => u.toLowerCase()), ...Object.keys(records)]).size} users`);
+
+  const summary = { attempted: 0, fetched: 0, failed: 0, gone: 0 };
+
+  for (let i = 0; i < batch.length; i += CHUNK_SIZE) {
+    if (Date.now() - startTime > budgetMs) {
+      console.warn(`⏱️ Time budget used up after ${summary.attempted} of ${batch.length} users`);
+      break;
+    }
+
+    const chunk = batch.slice(i, i + CHUNK_SIZE);
+    const updates: UserRecords = {};
+
+    for (let j = 0; j < chunk.length; j += CONCURRENCY_LIMIT) {
+      await Promise.all(chunk.slice(j, j + CONCURRENCY_LIMIT).map(async (key) => {
+        const at = Date.now();
+        summary.attempted++;
+        try {
+          updates[key] = { at, stats: await fetchUserStats(key) };
+          summary.fetched++;
+        } catch (error) {
+          if (error instanceof NotFoundError) {
+            updates[key] = { at, gone: true };
+            summary.gone++;
+          } else {
+            // Keep the last good stats; the user comes round again next cycle
+            updates[key] = { ...records[key], at };
+            summary.failed++;
+            console.error(`Failed to fetch ${key}: ${error instanceof Error ? error.message : error}`);
+          }
+        }
+      }));
+    }
+
+    // Saved per chunk, so a run that dies midway keeps what it fetched
+    await saveRecords(redis, updates);
+    Object.assign(records, updates);
+
+    if (i + CHUNK_SIZE < batch.length) await sleep(CHUNK_DELAY_MS);
+  }
+
+  // Nothing fetched means the API is down or blocking us. Leave the stored
+  // leaderboard and its timestamp alone so the health check goes stale.
+  if (summary.fetched === 0 && summary.gone === 0) {
+    throw new Error(`Sync fetched 0 of ${summary.attempted} profiles`);
+  }
+
+  const leaderboard = buildLeaderboard(records);
+  if (leaderboard.length === 0) {
+    throw new Error('Sync produced an empty leaderboard');
+  }
+
+  const result: SyncRunSummary = {
+    ...summary,
+    trackedUsers: Object.keys(records).length,
+    leaderboardUsers: leaderboard.length,
+    durationMs: Date.now() - startTime,
   };
 
-  try {
-    console.log('🚀 Starting leaderboard sync...');
+  await redis.set('beetles-leaderboard', JSON.stringify(leaderboard));
+  await redis.set('beetles-leaderboard-meta', JSON.stringify({
+    lastUpdated: new Date().toISOString(),
+    totalUsers: leaderboard.length,
+    totalPokes: leaderboard.reduce((sum, user) => sum + user.pokes, 0),
+    totalSocialCredit: leaderboard.reduce((sum, user) => sum + user.socialCredit, 0),
+    activeUsers: leaderboard.filter(user => user.beetles > 0).length,
+    topBeetles: leaderboard[0].beetles,
+    lastRun: result,
+  }));
 
-    // Get all users
-    const allUsernames = await getAllUsers(redis);
-    metrics.totalUsers = allUsernames.length;
-
-    const totalBatches = Math.ceil(allUsernames.length / USER_BATCH_SIZE);
-    const allFetchedUsers: LeaderboardUser[] = [];
-    const goneUsers = new Set<string>();
-
-    // Process ALL users in batches - we'll work through as many as we can
-    for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
-      const startIndex = batchIndex * USER_BATCH_SIZE;
-      const batch = allUsernames.slice(startIndex, startIndex + USER_BATCH_SIZE);
-
-      console.log(`🔄 Processing batch ${batchIndex + 1}/${totalBatches} (${batch.length} users)`);
-
-      const validUsers: LeaderboardUser[] = [];
-
-      // Process batch with concurrency control
-      for (let i = 0; i < batch.length; i += CONCURRENCY_LIMIT) {
-        const chunk = batch.slice(i, i + CONCURRENCY_LIMIT);
-        const results = await Promise.allSettled(
-          chunk.map(username => fetchUserProfile(username, metrics, redis, goneUsers))
-        );
-
-        results.forEach((result, index) => {
-          if (result.status === 'fulfilled' && result.value) {
-            validUsers.push(result.value);
-          } else if (result.status === 'rejected') {
-            console.error(`Batch item failed: ${chunk[index]} - ${result.reason}`);
-          }
-        });
-      }
-
-      allFetchedUsers.push(...validUsers);
-
-      const progress = Math.round(((batchIndex + 1) / totalBatches) * 100);
-      const elapsedSec = ((Date.now() - metrics.startTime) / 1000).toFixed(1);
-
-      console.log(`✅ Batch ${batchIndex + 1}/${totalBatches}: ${validUsers.length}/${batch.length} ok | ${progress}% | API: ${metrics.successfulFetches} | ${elapsedSec}s elapsed`);
-
-      // Rate limiting between batches
-      if (batchIndex < totalBatches - 1) {
-        await new Promise(resolve => setTimeout(resolve, RATE_LIMIT_DELAY));
-      }
-
-      // Safety timeout check - with Fluid Compute we have 800s (13.3min)
-      const elapsedMs = Date.now() - metrics.startTime;
-      if (elapsedMs > 780000) { // 13 minutes (leave 20s buffer for saving to Redis)
-        console.warn(`⚠️ Approaching timeout at ${(elapsedMs / 1000).toFixed(1)}s - saving ${allFetchedUsers.length} users`);
-        break;
-      }
-    }
-
-    // Validate we got data
-    if (allFetchedUsers.length === 0) {
-      throw new Error('No valid users retrieved - critical sync failure');
-    }
-
-    // CRITICAL: Only save leaderboard if we have nearly all users
-    // Partial syncs create incorrect global rankings
-    const completionRate = allFetchedUsers.length / metrics.totalUsers;
-    if (completionRate < 0.85) { // Need at least 85% of users
-      console.warn(`⚠️ Incomplete sync: ${allFetchedUsers.length}/${metrics.totalUsers} users (${(completionRate * 100).toFixed(1)}%)`);
-      console.warn(`❌ NOT saving leaderboard - would create incorrect rankings`);
-      console.warn(`⚠️ Sync timed out before completing. Will retry on next scheduled run.`);
-      throw new Error(`INCOMPLETE_SYNC: Only ${allFetchedUsers.length}/${metrics.totalUsers} users fetched`);
-    }
-
-    console.log(`✅ Complete sync: ${allFetchedUsers.length} of ${metrics.totalUsers} users (${(completionRate * 100).toFixed(1)}%)`);
-    console.log(`📊 API calls: ${metrics.successfulFetches}, Failed: ${metrics.failedFetches}`);
-
-    // Users whose fetch failed keep their previous entry instead of vanishing
-    const previousData = await redis.get('beetles-leaderboard');
-    const previousUsers = previousData ? parseStored<LeaderboardUser[]>(previousData) : [];
-    const allUsers = carryOverMissing({
-      fetched: allFetchedUsers,
-      previous: previousUsers,
-      wanted: allUsernames,
-      gone: goneUsers,
-    });
-    console.log(`♻️ Carried over ${allUsers.length - allFetchedUsers.length} users from the previous leaderboard, ${goneUsers.size} deleted upstream`);
-
-    // Sort and rank
-    const beetlesSorted = [...allUsers].sort((a, b) => b.beetles - a.beetles);
-    const pokesSorted = [...allUsers].sort((a, b) => b.pokes - a.pokes);
-    const socialCreditSorted = [...allUsers].sort((a, b) => b.socialCredit - a.socialCredit);
-
-    const createRankMap = (sortedUsers: LeaderboardUser[], getScore: (user: LeaderboardUser) => number): Map<string, number> => {
-      const rankMap = new Map<string, number>();
-      let currentRank = 1;
-      let prevScore: number | null = null;
-
-      for (let i = 0; i < sortedUsers.length; i++) {
-        const user = sortedUsers[i];
-        const score = getScore(user);
-
-        if (prevScore !== null && score !== prevScore) {
-          currentRank = i + 1;
-        }
-
-        rankMap.set(user.username, currentRank);
-        prevScore = score;
-      }
-
-      return rankMap;
-    };
-
-    const beetlesRankMap = createRankMap(beetlesSorted, u => u.beetles);
-    const pokesRankMap = createRankMap(pokesSorted, u => u.pokes);
-    const socialCreditRankMap = createRankMap(socialCreditSorted, u => u.socialCredit);
-
-    const sortedUsers = beetlesSorted.map((user) => ({
-      ...user,
-      rank: beetlesRankMap.get(user.username)!,
-      pokesRank: pokesRankMap.get(user.username)!,
-      socialCreditRank: socialCreditRankMap.get(user.username)!,
-    }));
-
-    // Store in Redis
-    const payload = JSON.stringify(sortedUsers);
-    console.log(`📦 Storing ${sortedUsers.length} users (${(payload.length / 1024 / 1024).toFixed(2)}MB)`);
-    // No TTL - only ever overwritten by a successful sync. Stale data beats no data.
-    await redis.set('beetles-leaderboard', payload);
-
-    // Store metadata
-    const totalPokes = sortedUsers.reduce((sum, user) => sum + user.pokes, 0);
-    const activeUsers = sortedUsers.filter(user => user.beetles > 0).length;
-    const totalSocialCredit = sortedUsers.reduce((sum, user) => sum + user.socialCredit, 0);
-
-    const metadata = {
-      lastUpdated: new Date().toISOString(),
-      totalUsers: sortedUsers.length,
-      totalPokes,
-      totalSocialCredit,
-      activeUsers,
-      topBeetles: sortedUsers[0]?.beetles || 0,
-      syncMetrics: {
-        ...metrics,
-        totalDuration: Date.now() - metrics.startTime,
-        successRate: (metrics.successfulFetches / metrics.totalUsers) * 100,
-      }
-    };
-
-    await redis.set('beetles-leaderboard-meta', JSON.stringify(metadata));
-
-    const duration = (Date.now() - metrics.startTime) / 1000;
-    const successRate = (metrics.successfulFetches / metrics.totalUsers) * 100;
-
-    console.log(`✅ Sync completed in ${duration.toFixed(1)}s`);
-    console.log(`📊 Results: ${sortedUsers.length} users | ${successRate.toFixed(1)}% success rate`);
-
-    return sortedUsers;
-
-  } catch (error) {
-    const duration = (Date.now() - metrics.startTime) / 1000;
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-    console.error(`❌ Sync failed after ${duration.toFixed(1)}s:`, errorMessage);
-    console.error(`📊 Progress: ${metrics.successfulFetches}/${metrics.totalUsers} users processed`);
-    throw error;
-  }
+  console.log(`✅ Sync done in ${(result.durationMs / 1000).toFixed(1)}s:`, JSON.stringify(result));
+  return result;
 }

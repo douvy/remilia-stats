@@ -7,16 +7,16 @@ const hoursAgo = (h: number) => new Date(now - h * 3600000).toISOString();
 const good = { totalUsers: 7000, totalPokes: 8000000, totalSocialCredit: 3000000, topBeetles: 13000 };
 
 test('healthy when recent and every stat has data', () => {
-  const report = evaluateHealth({ ...good, lastUpdated: hoursAgo(4.2) }, now);
+  const report = evaluateHealth({ ...good, lastUpdated: hoursAgo(1.2) }, now);
   assert.equal(report.ok, true);
   assert.deepEqual(report.problems, []);
-  assert.equal(report.ageHours, 4.2);
+  assert.equal(report.ageHours, 1.2);
 });
 
 test('unhealthy when the last sync is older than the limit', () => {
   const report = evaluateHealth({ ...good, lastUpdated: hoursAgo(12) }, now);
   assert.equal(report.ok, false);
-  assert.deepEqual(report.problems, ['last successful sync was 12h ago (limit 9h)']);
+  assert.deepEqual(report.problems, ['last successful sync was 12h ago (limit 2h)']);
 });
 
 test('unhealthy when a stat is 0 for every user', () => {

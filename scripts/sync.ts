@@ -1,12 +1,17 @@
 import 'dotenv/config';
-import computeBeetlesLeaderboard from '../src/lib/leaderboard-sync';
-import { resetRedisClient } from '../src/lib/redis';
+import { crawlUserList, syncProfiles } from '../src/lib/leaderboard-sync';
+import { getRedisClient, resetRedisClient } from '../src/lib/redis';
 
+// Runs one round of both scheduled jobs by hand. Writes to whichever
+// database .env points at.
 async function main() {
   try {
-    console.log('🔄 Starting manual leaderboard sync...');
     resetRedisClient(); // Force fresh connection
-    await computeBeetlesLeaderboard();
+    const redis = await getRedisClient();
+    console.log('🔄 Updating the user list...');
+    await crawlUserList(redis);
+    console.log('🔄 Refreshing the stalest profiles...');
+    await syncProfiles(redis);
     console.log('✅ Manual sync complete!');
     process.exit(0);
   } catch (error) {

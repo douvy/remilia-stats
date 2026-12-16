@@ -1,4 +1,6 @@
-import { getRedisClient, parseStored } from './redis';
+import { getRedisClient, hashSet, parseStored } from './redis';
+import { fetchUpstream } from './upstream';
+import { recordKey, USER_RECORDS_KEY, type UserRecord } from './rollingSync';
 import { normalizePfpUrl } from './pfp';
 import { parseSocialCredit } from './socialCredit';
 import { isValidUsername, normalizeFriends } from './profileShape';
@@ -33,16 +35,7 @@ export async function getProfile(username: string): Promise<ProfileResult> {
     console.warn('Cache read failed, fetching fresh:', cacheError);
   }
 
-  const response = await fetch(
-    `https://www.remilia.net/api/profile/~${encodeURIComponent(username)}`,
-    {
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'RemiliaStats/1.0',
-      },
-      signal: AbortSignal.timeout(15000),
-    }
-  );
+  const response = await fetchUpstream(`https://www.remilia.net/api/profile/~${encodeURIComponent(username)}`);
 
   if (!response.ok) {
     return {
@@ -61,20 +54,24 @@ export async function getProfile(username: string): Promise<ProfileResult> {
     user.pfpUrl = normalizePfpUrl(typeof user.pfpUrl === 'string' ? user.pfpUrl : '');
     user.friendsDisplayed = normalizeFriends(user.friendsDisplayed);
 
-    // Update leaderboard cache with fresh stats (for next sync)
+    // A viewed profile is a free refresh of that user's record, and it is
+    // how users outside the crawled list get onto the leaderboard
     try {
-      const freshStats = {
-        username: user.username || username,
-        displayName: user.displayName || username,
-        pfpUrl: user.pfpUrl,
-        beetles: Number(user.beetles) || 0,
-        pokes: Number(user.pokes) || 0,
-        socialCredit: parseSocialCredit(user.socialCredit),
+      const name = typeof user.username === 'string' && user.username ? user.username : username;
+      const record: UserRecord = {
+        at: Date.now(),
+        stats: {
+          username: name,
+          displayName: typeof user.displayName === 'string' && user.displayName ? user.displayName : name,
+          pfpUrl: user.pfpUrl as string,
+          beetles: Number(user.beetles) || 0,
+          pokes: Number(user.pokes) || 0,
+          socialCredit: parseSocialCredit(user.socialCredit),
+        },
       };
-      // 5hr TTL matches the sync cache
-      await redis.set(`leaderboard-stats:v2:${username}`, JSON.stringify(freshStats), { ex: 18000 });
+      await hashSet(redis, USER_RECORDS_KEY, { [recordKey(name)]: JSON.stringify(record) });
     } catch (cacheError) {
-      console.warn('Failed to update leaderboard cache:', cacheError);
+      console.warn('Failed to update user record:', cacheError);
     }
   }
 

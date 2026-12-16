@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Redis } from '@upstash/redis';
-import { getRedisClient } from '@/lib/redis';
+import { getRedisClient, isNodeRedis } from '@/lib/redis';
 
 export const maxDuration = 60;
 
@@ -25,7 +24,7 @@ async function scanKeys(redis: any, pattern: string): Promise<string[]> {
   let cursor = '0';
   do {
     let keys: string[];
-    if (redis instanceof Redis) {
+    if (!isNodeRedis(redis)) {
       [cursor, keys] = await redis.scan(cursor, { match: pattern, count: 1000 });
     } else {
       const result = await redis.scan(Number(cursor), { MATCH: pattern, COUNT: 1000 });
@@ -42,8 +41,8 @@ async function scanKeys(redis: any, pattern: string): Promise<string[]> {
 async function deleteKeys(redis: any, keys: string[]): Promise<void> {
   for (let i = 0; i < keys.length; i += DELETE_BATCH_SIZE) {
     const batch = keys.slice(i, i + DELETE_BATCH_SIZE);
-    if (redis instanceof Redis) await redis.del(...batch);
-    else await redis.del(batch);
+    if (isNodeRedis(redis)) await redis.del(batch);
+    else await redis.del(...batch);
   }
 }
 

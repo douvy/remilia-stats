@@ -14,6 +14,36 @@ export function parseStored<T>(value: unknown): T {
   return (typeof value === 'string' ? JSON.parse(value) : value) as T;
 }
 
+// The two client libraries name the hash commands differently: Upstash uses
+// hgetall/hset, node-redis uses hGetAll/hSet.
+type NodeRedisHashes = {
+  hGetAll(key: string): Promise<Record<string, string>>;
+  hSet(key: string, entries: Record<string, string>): Promise<unknown>;
+};
+type UpstashHashes = {
+  hgetall(key: string): Promise<Record<string, unknown> | null>;
+  hset(key: string, entries: Record<string, string>): Promise<unknown>;
+};
+
+// Told apart by method name. `instanceof Redis` is not reliable: the package
+// ships separate ESM and CommonJS builds, each with its own class.
+export function isNodeRedis(client: object): boolean {
+  return typeof (client as Partial<NodeRedisHashes>).hGetAll === 'function';
+}
+
+export async function hashGetAll(client: RedisClient, key: string): Promise<Record<string, unknown>> {
+  const all = isNodeRedis(client)
+    ? await (client as unknown as NodeRedisHashes).hGetAll(key)
+    : await (client as unknown as UpstashHashes).hgetall(key);
+  return all ?? {};
+}
+
+export async function hashSet(client: RedisClient, key: string, entries: Record<string, string>): Promise<void> {
+  if (Object.keys(entries).length === 0) return;
+  if (isNodeRedis(client)) await (client as unknown as NodeRedisHashes).hSet(key, entries);
+  else await (client as unknown as UpstashHashes).hset(key, entries);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- two client libraries with different types
 let redis: any = null;
 
@@ -25,7 +55,6 @@ export async function getRedisClient() {
 
   try {
     const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
-    console.log(`🔗 Connecting to Redis: ${redisUrl.substring(0, 30)}...`);
 
     // Use Upstash Redis for remote connections
     if (redisUrl.includes('upstash.io')) {
