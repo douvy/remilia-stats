@@ -21,19 +21,29 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const response = await fetch(url);
+    // Same identifying headers as the rest of the app's upstream requests
+    const response = await fetch(url, {
+      headers: { "Accept": "image/*", "User-Agent": "RemiliaStats/2.0" },
+      signal: AbortSignal.timeout(15000),
+    });
 
     if (!response.ok) {
       console.error(`Failed to fetch image: ${response.status} ${response.statusText}`);
       return NextResponse.json({ error: "Failed to fetch image" }, { status: response.status });
     }
 
-    const blob = await response.blob();
-    const arrayBuffer = await blob.arrayBuffer();
+    // Images only: anything else from upstream would be served from our origin
+    const contentType = response.headers.get("Content-Type") || "";
+    if (!contentType.startsWith("image/")) {
+      return NextResponse.json({ error: "Not an image" }, { status: 415 });
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
 
     return new NextResponse(arrayBuffer, {
       headers: {
-        "Content-Type": response.headers.get("Content-Type") || "image/png",
+        "Content-Type": contentType,
+        "X-Content-Type-Options": "nosniff",
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
