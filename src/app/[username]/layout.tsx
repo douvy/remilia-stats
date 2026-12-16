@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getProfile } from "@/lib/profile";
 
 export async function generateMetadata({
   params,
@@ -8,21 +9,12 @@ export async function generateMetadata({
   const { username } = await params;
 
   try {
-    // Use internal API route to benefit from 2-minute cache
-    const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ||
-                    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
+    const result = await getProfile(username);
 
-    const response = await fetch(`${baseUrl}/api/profile/${username}`, {
-      headers: {
-        'Accept': 'application/json',
-      },
-      next: { revalidate: 120 }, // 2 minutes - matches API cache
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      const displayName = data.user?.displayName || username;
-      const pfpUrl = data.user?.pfpUrl || '/assets/img/avatar.jpg';
+    if (result.ok) {
+      const user = result.data.user;
+      const displayName = (typeof user?.displayName === 'string' && user.displayName) || username;
+      const pfpUrl = (typeof user?.pfpUrl === 'string' && user.pfpUrl) || '/assets/img/avatar.jpg';
 
       return {
         title: `${displayName} (~${username}) - Remilia Stats`,
@@ -38,7 +30,7 @@ export async function generateMetadata({
       };
     }
   } catch (error) {
-    // Fallback on error
+    console.warn('Profile metadata fetch failed:', error);
   }
 
   return {

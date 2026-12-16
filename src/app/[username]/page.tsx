@@ -5,6 +5,7 @@ import { useEffect, useState, useMemo } from "react";
 import Header from "@/components/Header";
 import ProfileStat from "@/components/ProfileStat";
 import { parseSocialCredit } from "@/lib/socialCredit";
+import { findExactUser, type Friend } from "@/lib/profileShape";
 import Bio from "@/components/Bio";
 import Friends from "@/components/Friends";
 import Achievements from "@/components/Achievements";
@@ -12,6 +13,7 @@ import SocialCreditIcon from "@/components/SocialCreditIcon";
 import ShareStatsModal from "@/components/ShareStatsModal";
 import Footer from "@/components/Footer";
 import type { ConnectionStatus } from "@/types/api";
+import type { UserStats } from "@/types/remilia";
 
 interface Achievement {
   id: number;
@@ -37,12 +39,7 @@ interface UserProfile {
   location: string;
   cover: string;
   connections: Array<{ type: string; username: string }>;
-  friendsDisplayed: Array<{
-    displayUsername: string;
-    displayName: string;
-    pfpUrl: string;
-    cover?: string;
-  }>;
+  friendsDisplayed: Friend[];
   rank?: number | null;
   pokesRank?: number | null;
   socialCreditRank?: number | null;
@@ -85,17 +82,23 @@ export default function UserProfilePage() {
   };
 
   useEffect(() => {
+    // A slower response for a previous profile must not overwrite this one
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
     async function fetchProfile() {
       try {
         // Fetch profile and leaderboard rank in parallel
         const [profileRes, rankRes, statsRes] = await Promise.all([
           fetch(`/api/profile/${username}`, { cache: 'no-store' }),
-          fetch(`/api/leaderboard?search=${username}&limit=1`, { cache: 'no-store' }),
+          fetch(`/api/leaderboard?search=${encodeURIComponent(username)}&limit=1`, { cache: 'no-store' }),
           fetch(`/api/leaderboard?limit=1`, { cache: 'no-store' }), // Get total user count
         ]);
 
         if (!profileRes.ok) throw new Error("Profile not found");
         const data = await profileRes.json();
+        if (cancelled) return;
 
         // Parse the Remilia API response structure
         if (!data.user) throw new Error("Invalid profile data");
@@ -107,9 +110,10 @@ export default function UserProfilePage() {
 
         // Get ranks from leaderboard if available
         const rankData = rankRes.ok ? await rankRes.json() : null;
-        const userRank = rankData?.users?.[0]?.rank || null;
-        const pokesRank = rankData?.users?.[0]?.pokesRank || null;
-        const socialCreditRank = rankData?.users?.[0]?.socialCreditRank || null;
+        const ranked = findExactUser<UserStats>(rankData?.users, username);
+        const userRank = ranked?.rank || null;
+        const pokesRank = ranked?.pokesRank || null;
+        const socialCreditRank = ranked?.socialCreditRank || null;
 
         // Get total users for percentile calculation
         const statsData = statsRes.ok ? await statsRes.json() : null;
@@ -129,75 +133,24 @@ export default function UserProfilePage() {
           location: data.user.location || "",
           cover: data.user.cover || "",
           connections: data.user.connections || [],
-          friendsDisplayed: (data.user.friendsDisplayed || []).map(
-            (friend: UserProfile["friendsDisplayed"][number]) => ({
-              ...friend,
-              cover: null,
-            }),
-          ),
+          friendsDisplayed: data.user.friendsDisplayed || [],
           rank: userRank,
           pokesRank: pokesRank,
           socialCreditRank: socialCreditRank,
         });
       } catch (err) {
+        if (cancelled) return;
         setError(err instanceof Error ? err.message : "Failed to load profile");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
     fetchProfile();
-  }, [username]);
-
-  // Fetch friend covers after profile loads (non-blocking)
-  useEffect(() => {
-    if (!profile?.friendsDisplayed || profile.friendsDisplayed.length === 0)
-      return;
-
-    // Skip if covers already loaded
-    if (profile.friendsDisplayed.some((f) => f.cover !== null)) return;
-
-    let isMounted = true;
-
-    const fetchFriendCovers = async () => {
-      try {
-        const friendsWithCovers = await Promise.all(
-          profile.friendsDisplayed.map(async (friend) => {
-            try {
-              const friendRes = await fetch(
-                `/api/profile/${friend.displayUsername}`,
-                { cache: 'no-store' }
-              );
-              if (friendRes.ok) {
-                const friendData = await friendRes.json();
-                return {
-                  ...friend,
-                  cover: friendData.user?.cover || null,
-                };
-              }
-            } catch {
-              // If fetch fails, keep friend without cover
-            }
-            return friend;
-          }),
-        );
-
-        // Only update if component still mounted
-        if (isMounted) {
-          setProfile((prev) =>
-            prev ? { ...prev, friendsDisplayed: friendsWithCovers } : null,
-          );
-        }
-      } catch (error) {
-        console.error("Failed to fetch friend covers:", error);
-      }
-    };
-
-    fetchFriendCovers();
 
     return () => {
-      isMounted = false;
+      cancelled = true;
     };
-  }, [profile?.username, username]); // Run when profile loads or username changes
+  }, [username]);
 
   if (loading) {
     return (

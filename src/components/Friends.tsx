@@ -1,9 +1,4 @@
-interface Friend {
-  displayUsername: string;
-  displayName: string;
-  pfpUrl: string;
-  cover?: string;
-}
+import type { Friend } from "@/lib/profileShape";
 
 interface FriendsProps {
   friends: Friend[];
