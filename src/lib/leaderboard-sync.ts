@@ -3,6 +3,7 @@ import { normalizePfpUrl } from './pfp';
 import type { RemiliaProfile } from '@/types/remilia';
 import { parseSocialCredit } from './socialCredit';
 import { extractFriendHandles } from './friends';
+import { carryOverMissing } from './carryOver';
 
 interface LeaderboardUser {
   username: string;
@@ -28,6 +29,9 @@ const RATE_LIMIT_DELAY = 1500; // Generous delay between batches
 const MAX_RETRIES = 3; // Handle rate limits with retries
 const CONCURRENCY_LIMIT = 15; // Lower concurrency to reduce burst rate
 
+// The user was deleted upstream. Not worth retrying.
+class NotFoundError extends Error {}
+
 async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unknown> {
   let lastError: Error;
 
@@ -48,12 +52,17 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unkno
         continue;
       }
 
+      if (response.status === 404) {
+        throw new NotFoundError(`HTTP 404: ${response.statusText}`);
+      }
+
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
       return await response.json();
     } catch (error) {
+      if (error instanceof NotFoundError) throw error;
       lastError = error as Error;
 
       if (attempt === retries) break;
@@ -67,7 +76,7 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unkno
   throw lastError!;
 }
 
-async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: RedisClient): Promise<LeaderboardUser | null> {
+async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: RedisClient, gone: Set<string>): Promise<LeaderboardUser | null> {
   // Check cache first - using separate namespace to avoid conflicts with profile endpoint
   // v2: v1 entries were cached with socialCredit 0 after the API shape change
   const cacheKey = `leaderboard-stats:v2:${username}`;
@@ -106,6 +115,7 @@ async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: R
     return userProfile;
   } catch (error) {
     metrics.failedFetches++;
+    if (error instanceof NotFoundError) gone.add(username);
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error(`Failed to fetch profile for ${username}: ${errorMessage}`);
     return null;
@@ -300,6 +310,7 @@ export default async function computeBeetlesLeaderboard(): Promise<LeaderboardUs
 
     const totalBatches = Math.ceil(allUsernames.length / USER_BATCH_SIZE);
     const allFetchedUsers: LeaderboardUser[] = [];
+    const goneUsers = new Set<string>();
 
     // Process ALL users in batches - we'll work through as many as we can
     for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
@@ -314,7 +325,7 @@ export default async function computeBeetlesLeaderboard(): Promise<LeaderboardUs
       for (let i = 0; i < batch.length; i += CONCURRENCY_LIMIT) {
         const chunk = batch.slice(i, i + CONCURRENCY_LIMIT);
         const results = await Promise.allSettled(
-          chunk.map(username => fetchUserProfile(username, metrics, redis))
+          chunk.map(username => fetchUserProfile(username, metrics, redis, goneUsers))
         );
 
         results.forEach((result, index) => {
@@ -364,10 +375,21 @@ export default async function computeBeetlesLeaderboard(): Promise<LeaderboardUs
     console.log(`✅ Complete sync: ${allFetchedUsers.length} of ${metrics.totalUsers} users (${(completionRate * 100).toFixed(1)}%)`);
     console.log(`📊 API calls: ${metrics.successfulFetches}, Failed: ${metrics.failedFetches}`);
 
+    // Users whose fetch failed keep their previous entry instead of vanishing
+    const previousData = await redis.get('beetles-leaderboard');
+    const previousUsers = previousData ? parseStored<LeaderboardUser[]>(previousData) : [];
+    const allUsers = carryOverMissing({
+      fetched: allFetchedUsers,
+      previous: previousUsers,
+      wanted: allUsernames,
+      gone: goneUsers,
+    });
+    console.log(`♻️ Carried over ${allUsers.length - allFetchedUsers.length} users from the previous leaderboard, ${goneUsers.size} deleted upstream`);
+
     // Sort and rank
-    const beetlesSorted = [...allFetchedUsers].sort((a, b) => b.beetles - a.beetles);
-    const pokesSorted = [...allFetchedUsers].sort((a, b) => b.pokes - a.pokes);
-    const socialCreditSorted = [...allFetchedUsers].sort((a, b) => b.socialCredit - a.socialCredit);
+    const beetlesSorted = [...allUsers].sort((a, b) => b.beetles - a.beetles);
+    const pokesSorted = [...allUsers].sort((a, b) => b.pokes - a.pokes);
+    const socialCreditSorted = [...allUsers].sort((a, b) => b.socialCredit - a.socialCredit);
 
     const createRankMap = (sortedUsers: LeaderboardUser[], getScore: (user: LeaderboardUser) => number): Map<string, number> => {
       const rankMap = new Map<string, number>();
