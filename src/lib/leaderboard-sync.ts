@@ -32,6 +32,10 @@ const CHUNK_SIZE = 50; // profiles saved per write
 const CHUNK_DELAY_MS = 1500;
 const CONCURRENCY_LIMIT = 15;
 const MAX_RETRIES = 3;
+// When the API refuses a chunk, wait this long before the next one. After
+// MAX_RATE_LIMITED_CHUNKS refused in a row, the run stops.
+const RATE_LIMIT_PAUSE_MS = 20000;
+const MAX_RATE_LIMITED_CHUNKS = 3;
 const SEEDED_FLAG_KEY = 'user-records-seeded';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -334,6 +338,7 @@ export async function syncProfiles(
   // Failure reason -> count, kept in the run summary so /api/health history
   // shows why fetches failed without needing the function logs
   const errors: Record<string, number> = {};
+  let rateLimitedChunks = 0;
 
   for (let i = 0; i < batch.length; i += CHUNK_SIZE) {
     if (Date.now() - startTime > budgetMs) {
@@ -375,14 +380,16 @@ export async function syncProfiles(
     await saveRecords(redis, updates);
     Object.assign(records, updates);
 
-    // The API has had enough for now. Stopping here beats burning through
-    // the rest of the batch on requests that will all be refused.
-    if (rateLimited) {
-      console.warn(`⏸️ Rate limited after ${summary.attempted} of ${batch.length} users, stopping this run`);
+    // A refused chunk usually clears after a short wait, and the run has
+    // minutes of budget to spare. Several in a row means the API has had
+    // enough, and the rest of the batch would only be refused too.
+    rateLimitedChunks = rateLimited ? rateLimitedChunks + 1 : 0;
+    if (rateLimitedChunks >= MAX_RATE_LIMITED_CHUNKS) {
+      console.warn(`⏸️ Rate limited ${rateLimitedChunks} chunks in a row after ${summary.attempted} of ${batch.length} users, stopping this run`);
       break;
     }
 
-    if (i + CHUNK_SIZE < batch.length) await sleep(CHUNK_DELAY_MS);
+    if (i + CHUNK_SIZE < batch.length) await sleep(rateLimited ? RATE_LIMIT_PAUSE_MS : CHUNK_DELAY_MS);
   }
 
   // Nothing fetched means the API is down or blocking us. Leave the stored
