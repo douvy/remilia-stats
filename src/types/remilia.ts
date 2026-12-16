@@ -27,15 +27,7 @@ export interface RemiliaProfile {
     pfpUrl: string;
     beetles: number;
     pokes: number;
-    socialCredit: {
-      score: number;
-      lastCalculated: string;
-      components: {
-        base: number;
-        friendBonus: number;
-        final: number;
-      };
-    };
+    socialCredit: number;
     friendCount: number;
   };
   isAuthenticated: boolean;

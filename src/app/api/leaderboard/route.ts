@@ -1,6 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRedisClient } from '@/lib/redis';
 
+interface StoredUser {
+  username: string;
+  displayName: string;
+  pfpUrl: string;
+  beetles: number;
+  pokes: number;
+  socialCredit: number;
+  rank: number;
+  pokesRank?: number;
+  socialCreditRank?: number;
+}
+
+const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'rank', 'pokesRank', 'socialCreditRank'] as const;
+type NumericSortField = typeof NUMERIC_SORT_FIELDS[number];
+
+function isNumericSortField(field: string): field is NumericSortField {
+  return (NUMERIC_SORT_FIELDS as readonly string[]).includes(field);
+}
+
 export async function GET(request: NextRequest) {
   try {
     const redis = await getRedisClient();
@@ -38,15 +57,15 @@ export async function GET(request: NextRequest) {
     }
 
     // Upstash REST returns already parsed data, standard Redis returns string
-    let allUsers;
+    let allUsers: StoredUser[];
     let meta;
 
     try {
       allUsers = typeof leaderboardData === 'string' ? JSON.parse(leaderboardData) : leaderboardData;
       meta = metaData ? (typeof metaData === 'string' ? JSON.parse(metaData) : metaData) : {};
-    } catch (e) {
+    } catch {
       // If parsing fails, data is already an object
-      allUsers = leaderboardData;
+      allUsers = leaderboardData as StoredUser[];
       meta = metaData || {};
     }
 
@@ -55,7 +74,7 @@ export async function GET(request: NextRequest) {
     if (search.trim()) {
       const searchLower = search.toLowerCase();
       // First try exact username match
-      const exactMatch = allUsers.find((user: any) =>
+      const exactMatch = allUsers.find((user) =>
         user.username.toLowerCase() === searchLower
       );
 
@@ -63,7 +82,7 @@ export async function GET(request: NextRequest) {
         filteredUsers = [exactMatch];
       } else {
         // Fall back to partial match
-        filteredUsers = allUsers.filter((user: any) =>
+        filteredUsers = allUsers.filter((user) =>
           user.username.toLowerCase().includes(searchLower) ||
           user.displayName.toLowerCase().includes(searchLower)
         );
@@ -71,22 +90,21 @@ export async function GET(request: NextRequest) {
     }
 
     // Sort users
-    filteredUsers.sort((a: any, b: any) => {
-      let aValue, bValue;
-
+    // Unknown sort fields keep the stored order (beetles, highest first)
+    filteredUsers.sort((a, b) => {
       if (sortBy === 'username' || sortBy === 'user') {
-        aValue = a.username.toLowerCase();
-        bValue = b.username.toLowerCase();
-        return sortDirection === 'desc' ? bValue.localeCompare(aValue) : aValue.localeCompare(bValue);
-      } else {
-        aValue = a[sortBy] || 0;
-        bValue = b[sortBy] || 0;
-        return sortDirection === 'desc' ? bValue - aValue : aValue - bValue;
+        const aName = a.username.toLowerCase();
+        const bName = b.username.toLowerCase();
+        return sortDirection === 'desc' ? bName.localeCompare(aName) : aName.localeCompare(bName);
       }
+      if (!isNumericSortField(sortBy)) return 0;
+      const aValue = a[sortBy] || 0;
+      const bValue = b[sortBy] || 0;
+      return sortDirection === 'desc' ? bValue - aValue : aValue - bValue;
     });
 
     // Map users and select appropriate rank based on sort
-    filteredUsers = filteredUsers.map((user: any) => {
+    filteredUsers = filteredUsers.map((user) => {
       // Use pre-computed ranks from Redis based on current sort
       let displayRank = user.rank; // Default to beetles rank
 

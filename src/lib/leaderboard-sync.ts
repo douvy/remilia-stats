@@ -1,5 +1,8 @@
-import { getRedisClient } from './redis';
+import { getRedisClient, parseStored, type RedisClient } from './redis';
 import { normalizePfpUrl } from './pfp';
+import type { RemiliaProfile } from '@/types/remilia';
+import { parseSocialCredit } from './socialCredit';
+import { extractFriendHandles } from './friends';
 
 interface LeaderboardUser {
   username: string;
@@ -25,7 +28,7 @@ const RATE_LIMIT_DELAY = 1500; // Generous delay between batches
 const MAX_RETRIES = 3; // Handle rate limits with retries
 const CONCURRENCY_LIMIT = 15; // Lower concurrency to reduce burst rate
 
-async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<any> {
+async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<unknown> {
   let lastError: Error;
 
   for (let attempt = 1; attempt <= retries; attempt++) {
@@ -64,20 +67,20 @@ async function fetchWithRetry(url: string, retries = MAX_RETRIES): Promise<any> 
   throw lastError!;
 }
 
-async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: any): Promise<LeaderboardUser | null> {
+async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: RedisClient): Promise<LeaderboardUser | null> {
   // Check cache first - using separate namespace to avoid conflicts with profile endpoint
-  const cacheKey = `leaderboard-stats:${username}`;
+  // v2: v1 entries were cached with socialCredit 0 after the API shape change
+  const cacheKey = `leaderboard-stats:v2:${username}`;
   const cached = await redis.get(cacheKey);
 
   if (cached) {
     metrics.cacheHits++;
-    const profile = typeof cached === 'string' ? JSON.parse(cached) : cached;
-    return profile;
+    return parseStored<LeaderboardUser>(cached);
   }
 
   // Not in cache, fetch from API
   try {
-    const profile = await fetchWithRetry(`https://www.remilia.net/api/profile/~${username}`);
+    const profile = await fetchWithRetry(`https://www.remilia.net/api/profile/~${username}`) as Partial<RemiliaProfile> | null;
 
     if (!profile?.user) {
       console.warn(`Invalid profile structure for: ${username}`);
@@ -93,7 +96,7 @@ async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: a
       pfpUrl: normalizePfpUrl(profile.user.pfpUrl),
       beetles: Number(profile.user.beetles) || 0,
       pokes: Number(profile.user.pokes) || 0,
-      socialCredit: Number(profile.user.socialCredit?.score) || 0,
+      socialCredit: parseSocialCredit(profile.user.socialCredit),
     };
 
     // Cache for 5 hours (longer than 4hr sync interval)
@@ -109,11 +112,46 @@ async function fetchUserProfile(username: string, metrics: SyncMetrics, redis: a
   }
 }
 
-async function getAllUsers(redis: any): Promise<string[]> {
+const FRIENDS_PAGE_SIZE = 50; // API maximum - anything larger silently falls back to 10
+// 1s between pages trips the API's rate limit after ~40 pages
+const FRIENDS_PAGE_DELAY = 2000;
+// Shared by all seed users. The crawl and the profile fetch run in the same
+// 13-minute function, and ~9,300 profiles need about 10 of those minutes.
+// A full crawl (~285 pages) therefore spans several sync runs.
+const CRAWL_BUDGET_MS = 180000;
+const MIN_EXPECTED_USERS = 6500;
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Returns null when a rate-limit wait would run past the crawl deadline.
+async function fetchFriendsPage(seedUser: string, page: number, deadline: number): Promise<Response | null> {
+  const maxRetries = 5;
+  let retries = 0;
+
+  while (true) {
+    const response = await fetch(`https://www.remilia.net/api/profile/friends?username=${seedUser}&page=${page}&limit=${FRIENDS_PAGE_SIZE}`, {
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': 'RemiliaStats/2.0',
+      },
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (response.status !== 429 || retries >= maxRetries) return response;
+
+    retries++;
+    const backoff = Math.min(4000 * Math.pow(2, retries), 60000);
+    if (Date.now() + backoff > deadline) return null;
+    console.log(`  ⏳ Rate limited on page ${page}, waiting ${backoff / 1000}s (retry ${retries}/${maxRetries})`);
+    await sleep(backoff);
+  }
+}
+
+export async function getAllUsers(redis: RedisClient, crawlBudgetMs = CRAWL_BUDGET_MS): Promise<string[]> {
   // Check if we have a cached user list (valid for 24 hours)
   const cachedList = await redis.get('user-list-cache');
   if (cachedList) {
-    const usernames = typeof cachedList === 'string' ? JSON.parse(cachedList) : cachedList;
+    const usernames = parseStored<string[]>(cachedList);
     console.log(`✅ Using cached user list (${usernames.length} users)`);
     return usernames;
   }
@@ -121,136 +159,121 @@ async function getAllUsers(redis: any): Promise<string[]> {
   console.log('🔄 Fetching fresh user list from API...');
 
   const seedUsers = ['remilia_jackson', 'xultra'];
+  // v2: v1 progress was paged at a different page size
+  const progressKeyFor = (seedUser: string) => `friends-progress:v2:${seedUser}`;
   const allUsernames = new Set<string>();
+  const crawlDeadline = Date.now() + crawlBudgetMs;
+  let allComplete = true;
 
   for (const seedUser of seedUsers) {
+    const progressKey = progressKeyFor(seedUser);
+    const seedUsernames = new Set<string>();
+    let page = 1;
+    let completed = false;
+
+    // A crawl spans several sync runs. Progress is saved per seed, and a
+    // finished seed stays marked done so the next run goes straight to the
+    // unfinished one.
+    const saveProgress = () => redis.set(progressKey, JSON.stringify({
+      nextPage: page,
+      done: completed,
+      usernames: Array.from(seedUsernames),
+      timestamp: Date.now(),
+    }), { ex: 86400 });
+
     try {
-      console.log(`  Fetching friends for ${seedUser}...`);
-
-      // Check for saved progress (resume from where we left off)
-      const progressKey = `friends-progress:${seedUser}`;
       const savedProgress = await redis.get(progressKey);
-      let page = 1;
-      let totalFetched = 0;
-
       if (savedProgress) {
-        const progress = typeof savedProgress === 'string' ? JSON.parse(savedProgress) : savedProgress;
+        const progress = parseStored<{ nextPage?: number; done?: boolean; usernames?: string[] }>(savedProgress);
         page = progress.nextPage || 1;
-        if (progress.usernames) {
-          progress.usernames.forEach((u: string) => allUsernames.add(u));
-          totalFetched = progress.usernames.length;
-        }
-        console.log(`  📍 Resuming from page ${page} (${totalFetched} users already fetched)`);
+        completed = progress.done === true;
+        (progress.usernames || []).forEach((u: string) => seedUsernames.add(u));
+        console.log(`  📍 ${seedUser}: ${completed ? 'already complete' : `resuming from page ${page}`} (${seedUsernames.size} users saved)`);
       }
 
-      const startTime = Date.now();
-      const maxTimePerSeed = 300000; // 5 min max per seed user
-      let completed = false;
-
-      while (true) {
-        // Time check - save progress if running long
-        if (Date.now() - startTime > maxTimePerSeed) {
-          console.log(`  ⏱️ Time limit reached for ${seedUser}, saving progress at page ${page}`);
-          const currentUsernames = Array.from(allUsernames);
-          await redis.set(progressKey, JSON.stringify({
-            nextPage: page,
-            usernames: currentUsernames,
-            timestamp: Date.now()
-          }), { ex: 86400 });
+      while (!completed) {
+        if (Date.now() > crawlDeadline) {
+          console.log(`  ⏱️ Crawl budget used up, saving ${seedUser} at page ${page}`);
           break;
         }
 
-        let response: Response | null = null;
-        let retries = 0;
-        const maxRetries = 5;
-
-        while (retries < maxRetries) {
-          response = await fetch(`https://www.remilia.net/api/profile/friends?username=${seedUser}&page=${page}&limit=100`, {
-            headers: {
-              'Accept': 'application/json',
-              'User-Agent': 'RemiliaStats/2.0',
-            },
-            signal: AbortSignal.timeout(30000),
-          });
-
-          if (response.status === 429) {
-            retries++;
-            const backoff = Math.min(4000 * Math.pow(2, retries), 60000);
-            console.log(`  ⏳ Rate limited on page ${page}, waiting ${backoff / 1000}s (retry ${retries}/${maxRetries})`);
-            await new Promise(resolve => setTimeout(resolve, backoff));
-            continue;
-          }
+        const response = await fetchFriendsPage(seedUser, page, crawlDeadline);
+        if (!response) {
+          console.log(`  ⏱️ Rate limited with no budget left, saving ${seedUser} at page ${page}`);
           break;
         }
-
-        if (!response || !response.ok) {
-          // Save progress before failing
-          const currentUsernames = Array.from(allUsernames);
-          await redis.set(progressKey, JSON.stringify({
-            nextPage: page,
-            usernames: currentUsernames,
-            timestamp: Date.now()
-          }), { ex: 86400 });
-          throw new Error(`HTTP ${response?.status}: ${response?.statusText}`);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
         }
 
-        const data = await response.json();
+        const data = await response.json() as { pagination?: { hasMore?: boolean } };
+        const handles = extractFriendHandles(data);
 
-        if (!data?.friends || !Array.isArray(data.friends)) {
+        if (!handles) {
           console.error(`❌ Invalid friends API response for ${seedUser} page ${page}:`, JSON.stringify(data).slice(0, 200));
           break;
         }
 
-        const usernames = data.friends
-          .map((friend: any) => friend.user?.userHandle)
-          .filter((username: string) => username && username.trim());
+        handles.forEach(handle => seedUsernames.add(handle));
+        console.log(`  Page ${page}: ${handles.length} friends (${seedUsernames.size} total for ${seedUser})`);
 
-        usernames.forEach((username: string) => allUsernames.add(username));
-        totalFetched += usernames.length;
-
-        console.log(`  Page ${page}: ${usernames.length} friends (${totalFetched} total for ${seedUser})`);
-
-        // Check if there are more pages
         if (!data.pagination?.hasMore) {
           completed = true;
-          await redis.del(progressKey); // Clear progress - we're done
+          break;
+        }
+
+        // A full page with no usable handles means the response shape changed.
+        // Stop instead of paging forever.
+        if (handles.length === 0) {
+          console.error(`❌ Page ${page} for ${seedUser} had no handles - stopping crawl`);
           break;
         }
 
         page++;
-        // 2s delay to avoid rate limits (~30 pages/min)
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        await sleep(FRIENDS_PAGE_DELAY);
       }
-
-      console.log(`  ✅ Fetched ${totalFetched} total friends for ${seedUser}${completed ? ' (complete)' : ' (partial, will resume)'}`);
     } catch (error) {
       console.error(`Failed to fetch friends for ${seedUser}:`, error);
     }
+
+    try {
+      await saveProgress();
+    } catch (error) {
+      console.error(`Failed to save crawl progress for ${seedUser}:`, error);
+    }
+
+    seedUsernames.forEach(username => allUsernames.add(username));
+    if (!completed) allComplete = false;
+    console.log(`  ${completed ? '✅' : '⏸️'} ${seedUsernames.size} friends for ${seedUser}${completed ? ' (complete)' : ' (partial, will resume)'}`);
   }
 
   seedUsers.forEach(seedUser => allUsernames.add(seedUser));
 
-  const finalUsernames = Array.from(allUsernames);
-  console.log(`✅ Found ${finalUsernames.length} unique users to process`);
+  const foundUsernames = Array.from(allUsernames);
+  console.log(`✅ Found ${foundUsernames.length} unique users so far`);
 
-  // Safety check: if crawl came up short, fall back to last known good list
-  if (finalUsernames.length < 6500) {
-    console.error(`⚠️ Only found ${finalUsernames.length} users - friends API likely failed`);
-    const backup = await redis.get('user-list-backup');
-    if (backup) {
-      const backupList = typeof backup === 'string' ? JSON.parse(backup) : backup;
-      console.log(`✅ Falling back to backup user list (${backupList.length} users)`);
-      return backupList;
+  if (allComplete && foundUsernames.length >= MIN_EXPECTED_USERS) {
+    // Cache the user list for 24 hours + keep a permanent backup
+    await redis.set('user-list-cache', JSON.stringify(foundUsernames), { ex: 86400 });
+    await redis.set('user-list-backup', JSON.stringify(foundUsernames));
+    for (const seedUser of seedUsers) {
+      await redis.del(progressKeyFor(seedUser));
     }
-    throw new Error(`Failed to fetch user list: only ${finalUsernames.length} users found (expected 7000+) and no backup available`);
+    console.log('💾 Cached user list for 24 hours');
+    return foundUsernames;
   }
 
-  // Cache the user list for 24 hours + keep a permanent backup
-  await redis.set('user-list-cache', JSON.stringify(finalUsernames), { ex: 86400 });
-  await redis.set('user-list-backup', JSON.stringify(finalUsernames));
-  console.log('💾 Cached user list for 24 hours');
-
-  return finalUsernames;
+  // Crawl is unfinished or came up short: use the last known good list,
+  // plus anyone new found so far.
+  console.warn(`⚠️ Crawl ${allComplete ? 'came up short' : 'not finished yet'} (${foundUsernames.length} users)`);
+  const backup = await redis.get('user-list-backup');
+  if (backup) {
+    const backupList = parseStored<string[]>(backup);
+    const merged = Array.from(new Set([...backupList, ...foundUsernames]));
+    console.log(`✅ Using backup user list (${backupList.length}) + ${merged.length - backupList.length} new`);
+    return merged;
+  }
+  throw new Error(`Failed to fetch user list: only ${foundUsernames.length} users found (expected ${MIN_EXPECTED_USERS}+) and no backup available`);
 }
 
 /**
@@ -306,7 +329,6 @@ export default async function computeBeetlesLeaderboard(): Promise<LeaderboardUs
       allFetchedUsers.push(...validUsers);
 
       const progress = Math.round(((batchIndex + 1) / totalBatches) * 100);
-      const successRate = metrics.successfulFetches / (metrics.successfulFetches + metrics.failedFetches) * 100;
       const elapsedSec = ((Date.now() - metrics.startTime) / 1000).toFixed(1);
 
       console.log(`✅ Batch ${batchIndex + 1}/${totalBatches}: ${validUsers.length}/${batch.length} ok | ${progress}% | API: ${metrics.successfulFetches} | ${elapsedSec}s elapsed`);

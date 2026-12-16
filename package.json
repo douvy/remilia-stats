@@ -6,8 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "sync": "tsx scripts/sync.ts"
+    "lint": "eslint .",
+    "sync": "tsx scripts/sync.ts",
+    "test": "tsx --test src/lib/*.test.ts"
   },
   "dependencies": {
     "@awesome.me/kit-7effd19d5a": "^1.0.4",
@@ -16,7 +17,6 @@
     "@vercel/analytics": "^1.5.0",
     "autoprefixer": "^10.4.21",
     "dotenv": "^17.2.3",
-    "html-to-image": "^1.11.13",
     "html2canvas": "^1.4.1",
     "next": "16.5.2",
     "react": "19.3.1",
@@ -28,8 +28,8 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^8",
-    "eslint-config-next": "15.1.3",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.2",
     "postcss": "^8.5.6",
     "tsx": "^4.20.6",
     "typescript": "^5"

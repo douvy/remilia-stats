@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRedisClient } from '@/lib/redis';
 import { normalizePfpUrl } from '@/lib/pfp';
+import { parseSocialCredit } from '@/lib/socialCredit';
 
 export async function GET(
   request: Request,
@@ -56,14 +57,14 @@ export async function GET(
     // Update leaderboard cache with fresh stats (for next sync)
     if (data.user) {
       try {
-        const leaderboardStatsKey = `leaderboard-stats:${username}`;
+        const leaderboardStatsKey = `leaderboard-stats:v2:${username}`;
         const freshStats = {
           username: data.user.username || username,
           displayName: data.user.displayName || username,
           pfpUrl: data.user.pfpUrl || '',
           beetles: Number(data.user.beetles) || 0,
           pokes: Number(data.user.pokes) || 0,
-          socialCredit: Number(data.user.socialCredit?.score) || 0,
+          socialCredit: parseSocialCredit(data.user.socialCredit),
         };
         // Update leaderboard cache with 5hr TTL (matches sync cache)
         await redis.set(leaderboardStatsKey, JSON.stringify(freshStats), { ex: 18000 });

@@ -4,7 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState, useMemo } from "react";
 import Header from "@/components/Header";
 import ProfileStat from "@/components/ProfileStat";
-import CreditBreakdownPanel from "@/components/CreditBreakdownPanel";
+import { parseSocialCredit } from "@/lib/socialCredit";
 import Bio from "@/components/Bio";
 import Friends from "@/components/Friends";
 import Achievements from "@/components/Achievements";
@@ -23,22 +23,6 @@ interface Achievement {
   season: number;
 }
 
-interface SocialCreditBreakdown {
-  base: number;
-  onboarding: number;
-  aggregateBonus: number;
-  aggregateScores: {
-    miladychan: number;
-    twitter: number;
-    profiles: number;
-    beetle_game: number;
-    miladycraft: number;
-    ethereum: number;
-  };
-  friendBonus: number;
-  final: number;
-}
-
 interface UserProfile {
   username: string;
   displayName: string;
@@ -46,7 +30,6 @@ interface UserProfile {
   beetles: number;
   pokes: number;
   socialCredit: number;
-  socialCreditBreakdown?: SocialCreditBreakdown;
   friendCount: number;
   achievementsCount: number;
   achievementsDisplayed: Achievement[];
@@ -138,9 +121,7 @@ export default function UserProfilePage() {
           pfpUrl: data.user.pfpUrl,
           beetles: data.user.beetles || 0,
           pokes: data.user.pokes || 0,
-          socialCredit: data.user.socialCredit?.score || 0,
-          socialCreditBreakdown:
-            data.user.socialCredit?.components || undefined,
+          socialCredit: parseSocialCredit(data.user.socialCredit),
           friendCount: data.user.friendCount || 0,
           achievementsCount: data.user.achievementsCount || 0,
           achievementsDisplayed: data.user.achievementsDisplayed || [],
@@ -149,7 +130,7 @@ export default function UserProfilePage() {
           cover: data.user.cover || "",
           connections: data.user.connections || [],
           friendsDisplayed: (data.user.friendsDisplayed || []).map(
-            (friend: any) => ({
+            (friend: UserProfile["friendsDisplayed"][number]) => ({
               ...friend,
               cover: null,
             }),
@@ -478,13 +459,6 @@ export default function UserProfilePage() {
                     />
                   </div>
                 </div>
-
-                {profile.socialCreditBreakdown && (
-                  <CreditBreakdownPanel
-                    breakdown={profile.socialCreditBreakdown}
-                    totalCredit={profile.socialCredit}
-                  />
-                )}
 
                 {/* View on RemiliaNET */}
                 <a

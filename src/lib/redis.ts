@@ -1,6 +1,20 @@
 import { Redis } from '@upstash/redis';
 import { createClient } from 'redis';
 
+// The subset of commands shared by Upstash, node-redis and the dev mock.
+// Upstash returns parsed JSON from get(); node-redis returns the raw string.
+export interface RedisClient {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: string, options?: { ex: number }): Promise<unknown>;
+  del(key: string): Promise<unknown>;
+}
+
+// Handles both return styles of get()
+export function parseStored<T>(value: unknown): T {
+  return (typeof value === 'string' ? JSON.parse(value) : value) as T;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- two client libraries with different types
 let redis: any = null;
 
 export async function getRedisClient() {
@@ -30,7 +44,7 @@ export async function getRedisClient() {
     // Use standard Redis client for local connections
     redis = createClient({ url: redisUrl });
 
-    redis.on('error', (err: any) => {
+    redis.on('error', (err: unknown) => {
       console.error('Redis Client Error:', err);
     });
 
@@ -47,7 +61,7 @@ export async function getRedisClient() {
 
     // Return a mock Redis client for development
     return {
-      setex: async (key: string, ttl: number, value: string) => {
+      set: async (key: string, value: string) => {
         console.log(`Mock Redis SET: ${key} = ${value.substring(0, 100)}...`);
       },
       get: async (key: string) => {
@@ -66,7 +80,7 @@ export async function disconnectRedis() {
     try {
       if (redis.disconnect) await redis.disconnect();
       else if (redis.quit) await redis.quit();
-    } catch (e) {
+    } catch {
       // Ignore disconnect errors
     }
     redis = null;

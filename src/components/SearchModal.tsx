@@ -199,7 +199,7 @@ export default function SearchModal({
         );
         const data = await response.json();
         setSearchResults(
-          data.users?.map((user: any) => ({
+          data.users?.map((user: UserStats) => ({
             rank: user.rank,
             username: user.username,
             displayName: user.displayName,
@@ -336,7 +336,7 @@ export default function SearchModal({
                 ) : (
                   <div className="px-2 py-8 text-center">
                     <div className="text-white text-base mb-3">
-                      No users found matching "{searchQuery}"
+                      No users found matching &quot;{searchQuery}&quot;
                     </div>
                     <button
                       onClick={() => setSearchQuery("")}
