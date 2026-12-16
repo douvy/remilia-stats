@@ -1,17 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRedisClient } from '@/lib/redis';
-
-interface StoredUser {
-  username: string;
-  displayName: string;
-  pfpUrl: string;
-  beetles: number;
-  pokes: number;
-  socialCredit: number;
-  rank: number;
-  pokesRank?: number;
-  socialCreditRank?: number;
-}
+import { getStoredLeaderboard, type StoredUser } from '@/lib/leaderboardStore';
 
 const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'rank', 'pokesRank', 'socialCreditRank'] as const;
 type NumericSortField = typeof NUMERIC_SORT_FIELDS[number];
@@ -22,8 +10,6 @@ function isNumericSortField(field: string): field is NumericSortField {
 
 export async function GET(request: NextRequest) {
   try {
-    const redis = await getRedisClient();
-
     // Get pagination parameters
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get('page') || '1');
@@ -33,18 +19,17 @@ export async function GET(request: NextRequest) {
     const sortDirection = searchParams.get('sortDirection') || 'desc';
 
     // Validate parameters
-    if (page < 1 || limit < 1 || limit > 100) {
+    // Written as negations so NaN from a non-numeric value is rejected too
+    if (!(page >= 1) || !(limit >= 1) || limit > 100) {
       return NextResponse.json(
         { error: 'Invalid pagination parameters' },
         { status: 400 }
       );
     }
 
-    // Get leaderboard data from Redis
-    const leaderboardData = await redis.get('beetles-leaderboard');
-    const metaData = await redis.get('beetles-leaderboard-meta');
+    const stored = await getStoredLeaderboard();
 
-    if (!leaderboardData) {
+    if (!stored) {
       return NextResponse.json(
         {
           error: 'Leaderboard data not available yet. Please wait for initial sync.',
@@ -56,21 +41,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Upstash REST returns already parsed data, standard Redis returns string
-    let allUsers: StoredUser[];
-    let meta;
-
-    try {
-      allUsers = typeof leaderboardData === 'string' ? JSON.parse(leaderboardData) : leaderboardData;
-      meta = metaData ? (typeof metaData === 'string' ? JSON.parse(metaData) : metaData) : {};
-    } catch {
-      // If parsing fails, data is already an object
-      allUsers = leaderboardData as StoredUser[];
-      meta = metaData || {};
-    }
+    const { users: allUsers, meta } = stored;
 
     // Filter by search query if provided
-    let filteredUsers = allUsers;
+    // Copied because the stored list is shared between requests and sort() mutates
+    let filteredUsers: StoredUser[] = [...allUsers];
     if (search.trim()) {
       const searchLower = search.toLowerCase();
       // First try exact username match

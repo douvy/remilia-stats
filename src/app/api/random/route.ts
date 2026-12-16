@@ -1,23 +1,18 @@
 import { NextResponse } from 'next/server';
-import { getRedisClient } from '@/lib/redis';
+import { getStoredLeaderboard } from '@/lib/leaderboardStore';
 
 export async function GET() {
   try {
-    const redis = await getRedisClient();
+    const stored = await getStoredLeaderboard();
 
-    // Get cached leaderboard (already in memory from sync)
-    const leaderboardData = await redis.get('beetles-leaderboard');
-
-    if (!leaderboardData) {
+    if (!stored) {
       return NextResponse.json(
         { error: 'Leaderboard not available' },
         { status: 503 }
       );
     }
 
-    const users = typeof leaderboardData === 'string'
-      ? JSON.parse(leaderboardData)
-      : leaderboardData;
+    const { users } = stored;
 
     // Weighted random: 70% chance top 1000, 30% chance entire pool
     // This surfaces interesting profiles more often while still allowing deep cuts
