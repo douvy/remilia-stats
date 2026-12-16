@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import computeBeetlesLeaderboard from '@/lib/leaderboard-sync';
+import { getRedisClient } from '@/lib/redis';
 
 // Fluid Compute enabled - Pro max duration is 800s (13.3 minutes)
 export const maxDuration = 800;
@@ -34,6 +35,14 @@ async function runSync(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('❌ Sync failed:', message);
+
+    // Recorded so /api/health can say why the leaderboard is stale
+    try {
+      const redis = await getRedisClient();
+      await redis.set('sync-last-error', JSON.stringify({ message, at: new Date().toISOString() }));
+    } catch (recordError) {
+      console.error('Failed to record sync error:', recordError);
+    }
 
     return NextResponse.json({
       success: false,

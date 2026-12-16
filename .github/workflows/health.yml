@@ -1,0 +1,25 @@
+name: health
+
+# Runs 30 minutes after each scheduled sync (vercel.json: every 4 hours).
+# A failed run emails the repo owner through GitHub's own notifications.
+on:
+  schedule:
+    - cron: "30 */4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  leaderboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check leaderboard health
+        run: |
+          status=$(curl -sS -L --max-time 30 --retry 2 -o health.json -w '%{http_code}' https://www.remiliastats.com/api/health)
+          cat health.json
+          echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Leaderboard is unhealthy (HTTP $status): $(cat health.json)"
+            exit 1
+          fi
