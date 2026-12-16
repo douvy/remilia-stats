@@ -26,9 +26,11 @@ export const USER_RECORDS_KEY = 'user-records';
 
 export const recordKey = (username: string) => username.toLowerCase();
 
-// The users to refresh this run: never-attempted first, then oldest attempt.
+// The users to refresh this run: oldest attempt first (never attempted = 0).
 // Candidates are the crawled user list plus everyone already recorded, so a
 // user found through a profile view keeps being refreshed too.
+// Among equally stale users, the ones with the most beetles go first: they
+// are at the top of the default view, where stale numbers are most visible.
 export function pickStalest(usernames: string[], records: UserRecords, limit: number): string[] {
   const candidates = new Map<string, number>();
   for (const username of usernames) {
@@ -39,8 +41,10 @@ export function pickStalest(usernames: string[], records: UserRecords, limit: nu
     if (!candidates.has(key)) candidates.set(key, record.at);
   }
 
+  const beetles = (key: string) => records[key]?.stats?.beetles ?? 0;
+
   return Array.from(candidates)
-    .sort((a, b) => a[1] - b[1])
+    .sort((a, b) => a[1] - b[1] || beetles(b[0]) - beetles(a[0]))
     .slice(0, limit)
     .map(([key]) => key);
 }

@@ -15,6 +15,15 @@ test('picks never-attempted users first, then the oldest attempts', () => {
   assert.deepEqual(pickStalest(['fresh', 'old', 'New', 'older'], records, 3), ['new', 'older', 'old']);
 });
 
+test('among equally stale users, picks the ones with the most beetles first', () => {
+  const records: UserRecords = {
+    small: { at: 0, stats: stats('small', 5) },
+    big: { at: 0, stats: stats('big', 900) },
+    mid: { at: 0, stats: stats('mid', 40) },
+  };
+  assert.deepEqual(pickStalest(['small', 'unseen', 'mid', 'big'], records, 3), ['big', 'mid', 'small']);
+});
+
 test('keeps refreshing recorded users that are not in the user list', () => {
   const records: UserRecords = { viewed: { at: 10, stats: stats('viewed', 1) } };
   assert.deepEqual(pickStalest(['a'], records, 5), ['a', 'viewed']);
