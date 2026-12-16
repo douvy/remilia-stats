@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchUpstream } from "@/lib/upstream";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -21,11 +22,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // Same identifying headers as the rest of the app's upstream requests
-    const response = await fetch(url, {
-      headers: { "Accept": "image/*", "User-Agent": "RemiliaStats/2.0" },
-      signal: AbortSignal.timeout(15000),
-    });
+    const response = await fetchUpstream(url, { accept: "image/*" });
 
     if (!response.ok) {
       console.error(`Failed to fetch image: ${response.status} ${response.statusText}`);
