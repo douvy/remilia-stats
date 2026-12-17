@@ -54,33 +54,35 @@ export default function LeaderboardTable({
     return rankCounts[rank] > 1 ? `T${rank}` : rank.toString();
   };
 
+  // Phones: the table keeps its full width and scrolls sideways, with the
+  // rank and user columns pinned so every number stays next to its name.
   return (
     <div className="overflow-x-auto border border-[#243147] rounded-lg">
-      <table className="min-w-full overflow-hidden table-fixed">
+      <table className="w-[910px] table-fixed md:w-full">
         <thead>
           <tr className="border-b border-[#20242b] bg-gradient-to-b from-[#22252c] to-[#16171b]">
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[6%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[48px] md:w-[6%] max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
               <button
                 onClick={() => onSort("rank")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 RANK
                 <i className={`${getSortIcon("rank")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[18%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[164px] md:w-[18%] max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
               <button
                 onClick={() => onSort("user")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 USER
                 <i className={`${getSortIcon("user")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[10%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[94px] md:w-[10%]">
               <button
                 onClick={() => onSort("beetles")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 BEETLES
                 <i
@@ -88,16 +90,16 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[9%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[84px] md:w-[9%]">
               <button
                 onClick={() => onSort("pokes")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 POKES
                 <i className={`${getSortIcon("pokes")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[13%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[116px] md:w-[13%]">
               <button
                 onClick={() => onSort("socialCredit")}
                 className="flex items-center gap-2 whitespace-nowrap text-[#6e7787] hover:text-white transition-colors"
@@ -108,10 +110,10 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[9%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[84px] md:w-[9%]">
               <button
                 onClick={() => onSort("pageViews")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 VIEWS
                 <i
@@ -119,10 +121,10 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[13%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[124px] md:w-[13%]">
               <button
                 onClick={() => onSort("achievements")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 ACHIEVEMENTS
                 <i
@@ -130,10 +132,10 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[22%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[200px] md:w-[22%]">
               <button
                 onClick={() => onSort("rarest")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
               >
                 RAREST
                 <i className={`${getSortIcon("rarest")} text-xs align-middle`} />
@@ -146,31 +148,31 @@ export default function LeaderboardTable({
             <>
               {[...Array(10)].map((_, i) => (
                 <tr key={i} className="bg-[#171924]">
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-inherit">
                     <div className="h-5 w-8 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-inherit">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 bg-[#20222a] rounded-md animate-pulse"></div>
                       <div className="h-5 w-24 bg-[#20222a] rounded animate-pulse"></div>
                     </div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-12 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-16 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-10 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
-                  <td className="py-3 px-6">
+                  <td className="py-3 px-3 md:px-6">
                     <div className="h-5 w-40 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
                 </tr>
@@ -191,15 +193,15 @@ export default function LeaderboardTable({
                 onClick={() => onUserClick(user.username)}
                 className="bg-background hover:bg-[#171a22] transition-colors duration-100 cursor-pointer"
               >
-                <td className="py-3 px-6 text-sm font-medium text-white">
+                <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-inherit text-sm font-medium text-white">
                   {formatRank(user.rank)}
                 </td>
-                <td className="py-3 px-6 text-sm font-medium text-white">
-                  <div className="flex min-w-0 items-center gap-3">
+                <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-inherit text-sm font-medium text-white">
+                  <div className="flex min-w-0 items-center gap-2 md:gap-3">
                     <img
                       src={user.pfpUrl}
                       alt={user.displayName}
-                      className="w-8 h-8 shrink-0 rounded-md"
+                      className="w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-md"
                       loading="lazy"
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
@@ -210,27 +212,27 @@ export default function LeaderboardTable({
                     <span className="truncate">{user.username}</span>
                   </div>
                 </td>
-                <td className="py-3 px-6 text-sm text-white">
+                <td className="py-3 px-3 md:px-6 text-sm text-white">
                   {user.beetles.toLocaleString()}
                 </td>
-                <td className="py-3 px-6 text-sm text-white">
+                <td className="py-3 px-3 md:px-6 text-sm text-white">
                   {typeof user.pokes === "number"
                     ? user.pokes.toLocaleString()
                     : user.pokes}
                 </td>
-                <td className="py-3 px-6 text-sm text-white">
+                <td className="py-3 px-3 md:px-6 text-sm text-white">
                   {typeof user.socialCredit === "number"
                     ? user.socialCredit.toLocaleString()
                     : user.socialCredit}
                 </td>
-                <td className="py-3 px-6 text-sm text-white">
+                <td className="py-3 px-3 md:px-6 text-sm text-white">
                   {user.pageViews === undefined ? (
                     <span className="text-[#6e7787]">–</span>
                   ) : (
                     user.pageViews.toLocaleString()
                   )}
                 </td>
-                <td className="py-3 px-6 text-sm text-white">
+                <td className="py-3 px-3 md:px-6 text-sm text-white">
                   {user.achievements === undefined ? (
                     <span className="text-[#6e7787]">–</span>
                   ) : (
