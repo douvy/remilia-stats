@@ -2,6 +2,8 @@ interface LeaderboardHeaderProps {
   searchQuery: string;
   searchResultCount: number;
   totalUsers: number;
+  totalPokes: number;
+  activeUsers: number;
   lastUpdated: string | null;
   firstResult?: {
     pfpUrl: string;
@@ -26,14 +28,40 @@ const formatRelativeTime = (timestamp: string) => {
   return then.toLocaleDateString();
 };
 
+// The site-wide totals as one line of text, each number brighter than its
+// label, with a hairline between items.
+function Totals({ items }: { items: Array<[number, string]> }) {
+  return (
+    <div className="flex items-center text-[13px] leading-5 text-[#6e7787]">
+      {items.map(([value, label], index) => (
+        <span
+          key={label}
+          className={index > 0 ? "ml-3 border-l border-[#2d323b] pl-3" : undefined}
+        >
+          <span className="font-medium tabular-nums text-[#dddfe4]">{value.toLocaleString()}</span>{" "}
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export default function LeaderboardHeader({
   searchQuery,
   searchResultCount,
   totalUsers,
+  totalPokes,
+  activeUsers,
   lastUpdated,
   firstResult,
   onClearSearch,
 }: LeaderboardHeaderProps) {
+  const totals: Array<[number, string]> = [
+    [totalUsers, "users"],
+    [totalPokes, "pokes"],
+    [activeUsers, "active"],
+  ];
+
   return (
     <div className="mb-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -67,26 +95,10 @@ export default function LeaderboardHeader({
           </div>
         ) : (
           <>
-            {/* Mobile: split layout */}
-            <div className="flex justify-between items-center w-full sm:hidden">
-              <div className="text-sm text-[#6e7787]">
-                <span>{totalUsers.toLocaleString()} users</span>
-              </div>
-              {lastUpdated && (
-                <div className="text-xs text-[#6e7787]">
-                  Updated {formatRelativeTime(lastUpdated)}
-                </div>
-              )}
-            </div>
+            <Totals items={totals} />
 
-            {/* Desktop: left aligned */}
-            <div className="text-sm text-[#6e7787] hidden sm:block">
-              Showing {totalUsers.toLocaleString()} users
-            </div>
-
-            {/* Desktop: right aligned */}
             {lastUpdated && (
-              <div className="text-xs text-[#6e7787] hidden sm:block">
+              <div className="text-xs text-[#6e7787]">
                 Updated {formatRelativeTime(lastUpdated)}
               </div>
             )}

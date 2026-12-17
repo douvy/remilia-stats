@@ -1,7 +1,7 @@
 "use client";
 
 import Header from "@/components/Header";
-import StatsCards from "@/components/StatsCards";
+import LeaderCards from "@/components/LeaderCards";
 import LeaderboardHeader from "@/components/LeaderboardHeader";
 import LeaderboardTable from "@/components/LeaderboardTable";
 import Pagination from "@/components/Pagination";
@@ -11,9 +11,11 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import type { ConnectionStatus } from "@/types/api";
 import type { UserStats } from "@/types/remilia";
+import type { Leader } from "@/lib/leaders";
 
 interface LeaderboardResponse {
   users: UserStats[];
+  leaders?: Leader[];
   pagination: {
     page: number;
     limit: number;
@@ -145,10 +147,8 @@ export default function Home() {
       {/* Top section with grid pattern */}
       <div className="bg-background bg-grid-pattern bg-grid-size pb-52 md:pb-64">
         <div className="container mx-auto px-4 py-8 max-w-7xl">
-          <StatsCards
-            totalUsers={data?.meta?.totalUsers || 0}
-            totalPokes={data?.meta?.totalPokes || 0}
-            activeUsers={data?.meta?.activeUsers || 0}
+          <LeaderCards
+            leaders={data?.leaders ?? []}
             isLoading={isLoading && !data}
           />
         </div>
@@ -161,7 +161,9 @@ export default function Home() {
             <LeaderboardHeader
               searchQuery={searchQuery}
               searchResultCount={data?.pagination?.total || 0}
-              totalUsers={data?.pagination?.total || 0}
+              totalUsers={data?.meta?.totalUsers || 0}
+              totalPokes={data?.meta?.totalPokes || 0}
+              activeUsers={data?.meta?.activeUsers || 0}
               lastUpdated={data?.meta?.lastUpdated || null}
               firstResult={
                 currentData.length > 0 && currentData[0]

@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { users: allUsers, meta } = stored;
+    const { users: allUsers, meta, leaders } = stored;
 
     // Filter by search query if provided
     // Copied because the stored list is shared between requests and sort() mutates
@@ -106,6 +106,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       users: rankedUsers,
+      leaders,
       pagination: {
         page,
         limit,

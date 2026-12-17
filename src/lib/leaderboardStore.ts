@@ -1,5 +1,6 @@
 import { getRedisClient, parseStored, type RedisClient } from './redis';
 import type { LeaderboardMeta } from './health';
+import { pickLeaders, type Leader } from './leaders';
 
 export interface StoredUser {
   username: string;
@@ -17,6 +18,8 @@ export interface StoredLeaderboard {
   // Sorted by beetles, highest first. Shared between requests: do not mutate.
   users: readonly StoredUser[];
   meta: LeaderboardMeta & { totalPokes?: number; activeUsers?: number };
+  // Worked out once per cache load, not per request
+  leaders: Leader[];
 }
 
 // The leaderboard is one ~1MB JSON value that only changes every 4 hours.
@@ -39,9 +42,11 @@ export async function getStoredLeaderboard(now = Date.now(), client?: RedisClien
   // A missing leaderboard is not cached, so the first sync shows up at once
   if (!leaderboardData) return null;
 
+  const users = parseStored<StoredUser[]>(leaderboardData);
   const value: StoredLeaderboard = {
-    users: parseStored<StoredUser[]>(leaderboardData),
+    users,
     meta: metaData ? parseStored<StoredLeaderboard['meta']>(metaData) : {},
+    leaders: pickLeaders(users),
   };
   cached = { value, expires: now + CACHE_TTL_MS };
   return value;
