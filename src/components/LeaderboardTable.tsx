@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatShare } from "@/lib/achievements";
+import Blossom from "./Blossom";
 
 type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "achievements" | "rarest" | "user";
 type SortDirection = "asc" | "desc";
@@ -104,10 +105,13 @@ export default function LeaderboardTable({
     return rankCounts[rank] > 1 ? `T${rank}` : rank.toString();
   };
 
-  // The frame matches the leader cards: 2px corners, one hairline colour and
-  // the same darker bottom edge.
+  // The frame matches the leader cards: 2px corners, one hairline colour, the
+  // same darker bottom edge and the same blossom on the corner. The blossom
+  // sits outside the scroll box, which would clip it.
   return (
-    <div className="overflow-x-auto rounded-sm border border-[#2d323b] shadow-[inset_0_-2px_0_0_#23252a]">
+    <div className="relative">
+      <Blossom />
+      <div className="overflow-x-auto rounded-sm border border-[#2d323b] shadow-[inset_0_-2px_0_0_#23252a]">
       <table className="w-[1002px] min-w-full table-fixed">
         <colgroup>
           {COLUMNS.map((column) => (
@@ -115,14 +119,14 @@ export default function LeaderboardTable({
           ))}
         </colgroup>
         <thead>
-          <tr className="border-b border-[#2d323b] bg-[#181a1f]">
+          <tr className="border-b border-[#2d323b]">
             {COLUMNS.map((column) => {
               const sorted = column.field === sortField;
               return (
                 <th
                   key={column.field}
                   aria-sort={sorted ? (sortDirection === "desc" ? "descending" : "ascending") : undefined}
-                  className={`h-9 px-3 md:px-4 bg-[#181a1f] font-medium ${pin(column.field)}`}
+                  className={`table-head h-9 px-3 md:px-4 font-medium ${pin(column.field)}`}
                 >
                   {/* The arrow sits on the inner side of a right-aligned
                       label, so the label's edge lines up with its numbers.
@@ -151,7 +155,7 @@ export default function LeaderboardTable({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#1f2229]">
+        <tbody className="divide-y divide-dashed divide-[#272b33]">
           {isLoading && users.length === 0 ? (
             [...Array(12)].map((_, i) => (
               <tr key={i} className="bg-background">
@@ -182,7 +186,15 @@ export default function LeaderboardTable({
                 onClick={() => onUserClick(user.username)}
                 className="group cursor-pointer bg-background transition-colors duration-100 hover:bg-[#171a22]"
               >
-                <td className={`${CELL} bg-inherit text-sm tabular-nums text-[#8b93a1] ${PIN_RANK}`}>
+                {/* The top three ranks are set in the display face, the way
+                    the leader cards set a name; that face sits high on its
+                    line, so it gets 4px of top padding. The blue edge marks
+                    the row under the pointer. */}
+                <td
+                  className={`${CELL} bg-inherit tabular-nums transition-shadow duration-100 group-hover:shadow-[inset_2px_0_0_0_rgba(101,160,253,0.7)] ${
+                    user.rank <= 3 ? "font-windsor-bold pt-1 text-[15px] text-white" : "text-sm text-[#8b93a1]"
+                  } ${PIN_RANK}`}
+                >
                   {formatRank(user.rank)}
                 </td>
                 <td className={`${CELL} bg-inherit text-sm font-medium ${PIN_USER}`}>
@@ -190,7 +202,7 @@ export default function LeaderboardTable({
                     <img
                       src={user.pfpUrl}
                       alt=""
-                      className="h-7 w-7 shrink-0 rounded-sm"
+                      className="h-7 w-7 shrink-0 rounded-sm ring-1 ring-white/10"
                       loading="lazy"
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
@@ -254,6 +266,7 @@ export default function LeaderboardTable({
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

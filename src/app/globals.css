@@ -172,6 +172,14 @@ h4 {
     );
 }
 
+/* Leaderboard table header: the card surface with the same fine dot weave
+   the profile avatar frame uses */
+.table-head {
+    background-color: #181a1f;
+    background-image: url("data:image/svg+xml,<svg width='3' height='3' viewBox='0 0 3 3' xmlns='http://www.w3.org/2000/svg'><rect x='0' y='0' width='1' height='1' fill='%23242831'/></svg>");
+    background-size: 3px 3px;
+}
+
 /* Profile avatar border - sandwich system */
 .pfp-sandwich-outer {
     border: 1px solid rgba(44, 48, 56, 0.75);
