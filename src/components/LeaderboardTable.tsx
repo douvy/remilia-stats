@@ -37,12 +37,22 @@ export default function LeaderboardTable({
   onSort,
   onUserClick,
 }: LeaderboardTableProps) {
-  // The rarer the achievement, the brighter its share: green when fewer than
-  // 1 in 1,000 users own it, white under 1%, muted otherwise.
-  const shareTone = (share: number) => {
-    if (share < 0.001) return "text-soft-lime-green";
-    if (share < 0.01) return "text-white";
-    return "text-[#6e7787]";
+  // The rarer the achievement, the stronger its colour: green when fewer than
+  // 1 in 1,000 users own it, white under 1%, muted otherwise. The title badge
+  // is built the way zed.dev builds its small badges: 20px tall, 2px radius,
+  // 11px text, with the border and fill as faint tints of the text colour.
+  const rarityTone = (share: number) => {
+    if (share < 0.001)
+      return {
+        share: "text-soft-lime-green",
+        badge: "border-soft-lime-green/25 bg-soft-lime-green/10 text-soft-lime-green",
+      };
+    if (share < 0.01)
+      return {
+        share: "text-white",
+        badge: "border-white/15 bg-white/[0.06] text-[#e6e8ec]",
+      };
+    return { share: "text-[#6e7787]", badge: "border-[#2d323b] text-[#8b93a1]" };
   };
 
   const getSortIcon = (field: SortField) => {
@@ -251,16 +261,20 @@ export default function LeaderboardTable({
                     percentages line up down the column like the other numbers.
                     Remilia writes some titles in capitals and some not, so
                     all are set in capitals. The title wraps instead of being
-                    cut off: two 15px lines are 30px, which fits inside the
-                    row height the 32px avatar already sets, so a long title
-                    never makes its row taller. */}
+                    cut off: a two-line badge is 34px, which fits inside the
+                    row height the avatar column already sets, so a long
+                    title never makes its row taller. */}
                 <td className="py-2 px-3 md:px-6 text-sm">
                   {user.rarest ? (
                     <div className="flex items-center gap-3">
-                      <span className={`w-11 shrink-0 tabular-nums ${shareTone(user.rarest.share)}`}>
+                      <span
+                        className={`w-11 shrink-0 tabular-nums ${rarityTone(user.rarest.share).share}`}
+                      >
                         {formatShare(user.rarest.share)}
                       </span>
-                      <span className="min-w-0 text-xs font-medium uppercase leading-[15px] tracking-[0.04em] text-[#c5cad3] [overflow-wrap:anywhere] [text-wrap:balance]">
+                      <span
+                        className={`inline-flex min-h-5 min-w-0 items-center rounded-sm border px-1.5 py-[3px] text-[11px] font-medium uppercase leading-[13px] tracking-[0.04em] [overflow-wrap:anywhere] [text-wrap:balance] ${rarityTone(user.rarest.share).badge}`}
+                      >
                         {user.rarest.title}
                       </span>
                     </div>
