@@ -29,8 +29,9 @@ const STAT_LABELS: Record<CardStat, { label: string; icon: ReactNode }> = {
   },
 };
 
-// Achievements has a leader too, but four cards is what fits one row
-const CARD_ORDER: CardStat[] = ["beetles", "pokes", "socialCredit", "pageViews"];
+// Achievements has a leader too, but four cards is what fits one row.
+// Pokes goes last: it can be gamed, so it is the least meaningful of the four.
+const CARD_ORDER: CardStat[] = ["beetles", "socialCredit", "pageViews", "pokes"];
 
 // Shared by the loaded card and its skeleton
 const CARD =
