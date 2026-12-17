@@ -153,12 +153,15 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
   const allUsernames = new Set<string>();
   const crawlDeadline = Date.now() + crawlBudgetMs;
   let allComplete = true;
+  // Why each seed's crawl stopped this run, shown by /api/health
+  const seeds: Record<string, { stopped: string; nextPage: number; friends: number }> = {};
 
   for (const seedUser of seedUsers) {
     const progressKey = progressKeyFor(seedUser);
     const seedUsernames = new Set<string>();
     let page = 1;
     let completed = false;
+    let stopped = 'complete';
 
     // A crawl spans several sync runs. Progress is saved per seed, and a
     // finished seed stays marked done so the next run goes straight to the
@@ -183,16 +186,18 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
       while (!completed) {
         if (Date.now() > crawlDeadline) {
           console.log(`  ⏱️ Crawl budget used up, saving ${seedUser} at page ${page}`);
+          stopped = 'time budget used up';
           break;
         }
 
         const response = await fetchFriendsPage(seedUser, page, crawlDeadline);
         if (!response) {
           console.log(`  ⏱️ Rate limited with no budget left, saving ${seedUser} at page ${page}`);
+          stopped = 'rate limited';
           break;
         }
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          throw new Error(`HTTP ${response.status}`);
         }
 
         const data = await response.json() as { pagination?: { hasMore?: boolean } };
@@ -200,6 +205,7 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
 
         if (!handles) {
           console.error(`❌ Invalid friends API response for ${seedUser} page ${page}:`, JSON.stringify(data).slice(0, 200));
+          stopped = 'unrecognized response shape';
           break;
         }
 
@@ -215,6 +221,7 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
         // Stop instead of paging forever.
         if (handles.length === 0) {
           console.error(`❌ Page ${page} for ${seedUser} had no handles - stopping crawl`);
+          stopped = 'page had no usable handles';
           break;
         }
 
@@ -223,6 +230,7 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
       }
     } catch (error) {
       console.error(`Failed to fetch friends for ${seedUser}:`, error);
+      stopped = error instanceof Error ? (error.name === 'TimeoutError' ? 'timeout' : error.message) : 'unknown error';
     }
 
     try {
@@ -233,12 +241,19 @@ export async function crawlUserList(redis: RedisClient, crawlBudgetMs = CRAWL_BU
 
     seedUsernames.forEach(username => allUsernames.add(username));
     if (!completed) allComplete = false;
+    seeds[seedUser] = { stopped: completed ? 'complete' : stopped, nextPage: page, friends: seedUsernames.size };
     console.log(`  ${completed ? '✅' : '⏸️'} ${seedUsernames.size} friends for ${seedUser}${completed ? ' (complete)' : ' (partial, will resume)'}`);
   }
 
   seedUsers.forEach(seedUser => allUsernames.add(seedUser));
 
   const foundUsernames = Array.from(allUsernames);
+
+  try {
+    await redis.set('crawl-status', JSON.stringify({ at: new Date().toISOString(), complete: allComplete, seeds }));
+  } catch (error) {
+    console.error('Failed to record crawl status:', error);
+  }
   console.log(`✅ Found ${foundUsernames.length} unique users so far`);
 
   if (allComplete && foundUsernames.length >= MIN_EXPECTED_USERS) {

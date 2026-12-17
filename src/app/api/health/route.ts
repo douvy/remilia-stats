@@ -17,8 +17,12 @@ export async function GET() {
     const lastSyncError =
       lastError && (!report.lastUpdated || lastError.at > report.lastUpdated) ? lastError : null;
 
+    // Informational: the last sync run and the last user crawl
+    const lastRun = (meta as { lastRun?: unknown } | null)?.lastRun ?? null;
+    const crawl = parseStored<unknown>(await redis.get('crawl-status'));
+
     return NextResponse.json(
-      { ...report, lastSyncError },
+      { ...report, lastSyncError, lastRun, crawl },
       { status: report.ok ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
