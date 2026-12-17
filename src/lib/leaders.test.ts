@@ -52,3 +52,14 @@ test('adds a page views leader once nearly every user has a view count', () => {
   const mostMissing = [...full.slice(0, 5), ...Array.from({ length: 15 }, (_, i) => viewed(`m${i}`))];
   assert.equal(pickLeaders(mostMissing).some(l => l.stat === 'pageViews'), false);
 });
+
+test('adds an achievements leader under the same coverage rule', () => {
+  const counted = (username: string, achievements?: number) => ({ ...user(username, 1, 1, 1), achievements });
+  const full = Array.from({ length: 20 }, (_, i) => counted(`u${i}`, i));
+
+  const top = pickLeaders(full).find(l => l.stat === 'achievements');
+  assert.deepEqual([top?.username, top?.value, top?.lead], ['u19', 19, 1]);
+
+  const mostMissing = [...full.slice(0, 5), ...Array.from({ length: 15 }, (_, i) => counted(`m${i}`))];
+  assert.equal(pickLeaders(mostMissing).some(l => l.stat === 'achievements'), false);
+});

@@ -1,6 +1,7 @@
 import { getRedisClient, parseStored, type RedisClient } from './redis';
 import type { LeaderboardMeta } from './health';
 import { pickLeaders, type Leader } from './leaders';
+import type { RarestAchievement } from './achievements';
 
 export interface StoredUser {
   username: string;
@@ -10,10 +11,13 @@ export interface StoredUser {
   pokes: number;
   socialCredit: number;
   pageViews?: number;
+  achievements?: number;
+  rarest?: RarestAchievement;
   rank: number;
   pokesRank?: number;
   socialCreditRank?: number;
   pageViewsRank?: number;
+  achievementsRank?: number;
 }
 
 export interface StoredLeaderboard {

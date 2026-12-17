@@ -60,6 +60,16 @@ test('ranks page views, counting a user with no view count as 0', () => {
   assert.equal(board[1].pageViews, undefined);
 });
 
+test('ranks achievements and passes the rarest one through', () => {
+  const board = buildLeaderboard({
+    a: { at: 1, stats: { ...stats('a', 10), achievements: 67, rarest: { title: 'Lord Bonkler', share: 0.0012 } } },
+    b: { at: 1, stats: { ...stats('b', 30), achievements: 6 } },
+    c: { at: 1, stats: stats('c', 20) },
+  });
+  assert.deepEqual(board.map(u => [u.username, u.achievementsRank]), [['b', 2], ['c', 3], ['a', 1]]);
+  assert.deepEqual(board[2].rarest, { title: 'Lord Bonkler', share: 0.0012 });
+});
+
 test('leaves out deleted users and users never fetched, keeps users whose last fetch failed', () => {
   const board = buildLeaderboard({
     gone: { at: 5, gone: true, stats: stats('gone', 99) },

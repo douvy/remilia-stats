@@ -30,6 +30,8 @@ export interface RemiliaProfile {
     socialCredit: number;
     friendCount: number;
     pageViews?: number;
+    achievementsCount?: number;
+    allAchievements?: unknown;
   };
   isAuthenticated: boolean;
   isOwnProfile: boolean;
@@ -46,6 +48,8 @@ export interface UserStats {
   pokes: number;
   socialCredit: number;
   pageViews?: number;
+  achievements?: number;
+  rarest?: { title: string; share: number };
 }
 
 // Leaderboard specific types

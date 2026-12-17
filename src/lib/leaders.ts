@@ -1,4 +1,4 @@
-export type LeaderStat = 'beetles' | 'pokes' | 'socialCredit' | 'pageViews';
+export type LeaderStat = 'beetles' | 'pokes' | 'socialCredit' | 'pageViews' | 'achievements';
 
 export interface Leader {
   stat: LeaderStat;
@@ -19,24 +19,31 @@ interface LeaderSource {
   socialCredit: number;
   // Missing until the user's profile has been refetched since views were added
   pageViews?: number;
+  achievements?: number;
 }
 
-const STATS: LeaderStat[] = ['beetles', 'pokes', 'socialCredit', 'pageViews'];
+const STATS: LeaderStat[] = ['beetles', 'pokes', 'socialCredit', 'pageViews', 'achievements'];
 
-// Page views fill in one user at a time as profiles are refetched. A leader
+// The stats added after launch. Each is missing on a user until that user's
+// profile has been refetched.
+
+const LATE_STATS = ['pageViews', 'achievements'] as const;
+
+// Late stats fill in one user at a time as profiles are refetched. A leader
 // picked from a partly filled board would be wrong, so there is none until
-// this share of users has a count. Not 100%: a few profiles fail every time.
-const MIN_VIEWS_COVERAGE = 0.95;
+// this share of users has a value. Not 100%: a few profiles fail every time.
+const MIN_COVERAGE = 0.95;
 
 // The top user for each stat, in card order. One pass per stat, tracking the
 // best and second-best values. On a tie the earlier user in the list wins.
 export function pickLeaders(users: readonly LeaderSource[]): Leader[] {
   if (users.length === 0) return [];
 
-  const withViews = users.reduce((count, user) => count + (user.pageViews === undefined ? 0 : 1), 0);
-  const stats = withViews >= users.length * MIN_VIEWS_COVERAGE
-    ? STATS
-    : STATS.filter((stat) => stat !== 'pageViews');
+  const notReady = LATE_STATS.filter((stat) => {
+    const filled = users.reduce((count, user) => count + (user[stat] === undefined ? 0 : 1), 0);
+    return filled < users.length * MIN_COVERAGE;
+  });
+  const stats = STATS.filter((stat) => !(notReady as LeaderStat[]).includes(stat));
   const valueOf = (user: LeaderSource, stat: LeaderStat) => user[stat] ?? 0;
 
   return stats.map((stat) => {

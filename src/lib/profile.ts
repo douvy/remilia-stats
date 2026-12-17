@@ -3,6 +3,7 @@ import { fetchUpstream } from './upstream';
 import { recordKey, USER_RECORDS_KEY, type UserRecord } from './rollingSync';
 import { normalizePfpUrl } from './pfp';
 import { parseSocialCredit } from './socialCredit';
+import { pickRarestAchievement } from './achievements';
 import { isValidUsername, normalizeFriends } from './profileShape';
 
 // The upstream response is passed through to the client, so it stays loose.
@@ -68,6 +69,8 @@ export async function getProfile(username: string): Promise<ProfileResult> {
           pokes: Number(user.pokes) || 0,
           socialCredit: parseSocialCredit(user.socialCredit),
           pageViews: Number(user.pageViews) || 0,
+          achievements: Number(user.achievementsCount) || 0,
+          rarest: pickRarestAchievement(user.allAchievements),
         },
       };
       await hashSet(redis, USER_RECORDS_KEY, { [recordKey(name)]: JSON.stringify(record) });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStoredLeaderboard, type StoredUser } from '@/lib/leaderboardStore';
 
-const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'pageViews', 'rank', 'pokesRank', 'socialCreditRank'] as const;
+const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'pageViews', 'achievements', 'rank', 'pokesRank', 'socialCreditRank'] as const;
 type NumericSortField = typeof NUMERIC_SORT_FIELDS[number];
 
 function isNumericSortField(field: string): field is NumericSortField {
@@ -72,6 +72,13 @@ export async function GET(request: NextRequest) {
         const bName = b.username.toLowerCase();
         return sortDirection === 'desc' ? bName.localeCompare(aName) : aName.localeCompare(bName);
       }
+      if (sortBy === 'rarest') {
+        // Rarest first when descending. A user with no achievement sorts
+        // below everyone who has one.
+        const aRarity = a.rarest ? 1 - a.rarest.share : -1;
+        const bRarity = b.rarest ? 1 - b.rarest.share : -1;
+        return sortDirection === 'desc' ? bRarity - aRarity : aRarity - bRarity;
+      }
       if (!isNumericSortField(sortBy)) return 0;
       const aValue = a[sortBy] || 0;
       const bValue = b[sortBy] || 0;
@@ -89,6 +96,8 @@ export async function GET(request: NextRequest) {
         displayRank = user.socialCreditRank || user.rank;
       } else if (sortBy === 'pageViews') {
         displayRank = user.pageViewsRank || user.rank;
+      } else if (sortBy === 'achievements') {
+        displayRank = user.achievementsRank || user.rank;
       }
 
       return {

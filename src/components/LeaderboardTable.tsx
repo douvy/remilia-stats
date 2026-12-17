@@ -1,4 +1,6 @@
-type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "user";
+import { formatShare } from "@/lib/achievements";
+
+type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "achievements" | "rarest" | "user";
 type SortDirection = "asc" | "desc";
 
 interface User {
@@ -11,6 +13,9 @@ interface User {
   socialCredit: number;
   // Missing until the user's profile has been refetched since views were added
   pageViews?: number;
+  achievements?: number;
+  // The achievement the fewest users own, with that share (0.0007 = 0.07%)
+  rarest?: { title: string; share: number };
 }
 
 interface LeaderboardTableProps {
@@ -54,7 +59,7 @@ export default function LeaderboardTable({
       <table className="min-w-full overflow-hidden table-fixed">
         <thead>
           <tr className="border-b border-[#20242b] bg-gradient-to-b from-[#22252c] to-[#16171b]">
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[10%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[6%]">
               <button
                 onClick={() => onSort("rank")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -63,7 +68,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("rank")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[30%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[18%]">
               <button
                 onClick={() => onSort("user")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -72,7 +77,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("user")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[10%]">
               <button
                 onClick={() => onSort("beetles")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -83,7 +88,7 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[9%]">
               <button
                 onClick={() => onSort("pokes")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -92,7 +97,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("pokes")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[13%]">
               <button
                 onClick={() => onSort("socialCredit")}
                 className="flex items-center gap-2 whitespace-nowrap text-[#6e7787] hover:text-white transition-colors"
@@ -103,7 +108,7 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[9%]">
               <button
                 onClick={() => onSort("pageViews")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -112,6 +117,26 @@ export default function LeaderboardTable({
                 <i
                   className={`${getSortIcon("pageViews")} text-xs align-middle`}
                 />
+              </button>
+            </th>
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[13%]">
+              <button
+                onClick={() => onSort("achievements")}
+                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+              >
+                ACHIEVEMENTS
+                <i
+                  className={`${getSortIcon("achievements")} text-xs align-middle`}
+                />
+              </button>
+            </th>
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[22%]">
+              <button
+                onClick={() => onSort("rarest")}
+                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+              >
+                RAREST
+                <i className={`${getSortIcon("rarest")} text-xs align-middle`} />
               </button>
             </th>
           </tr>
@@ -142,12 +167,18 @@ export default function LeaderboardTable({
                   <td className="py-3 px-6">
                     <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
+                  <td className="py-3 px-6">
+                    <div className="h-5 w-10 bg-[#20222a] rounded animate-pulse"></div>
+                  </td>
+                  <td className="py-3 px-6">
+                    <div className="h-5 w-40 bg-[#20222a] rounded animate-pulse"></div>
+                  </td>
                 </tr>
               ))}
             </>
           ) : users.length === 0 ? (
             <tr>
-              <td colSpan={6} className="py-12 text-center text-[#6e7787]">
+              <td colSpan={8} className="py-12 text-center text-[#6e7787]">
                 {searchQuery
                   ? `No users found matching "${searchQuery}"`
                   : "No users found"}
@@ -164,11 +195,11 @@ export default function LeaderboardTable({
                   {formatRank(user.rank)}
                 </td>
                 <td className="py-3 px-6 text-sm font-medium text-white">
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     <img
                       src={user.pfpUrl}
                       alt={user.displayName}
-                      className="w-8 h-8 rounded-md"
+                      className="w-8 h-8 shrink-0 rounded-md"
                       loading="lazy"
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
@@ -176,7 +207,7 @@ export default function LeaderboardTable({
                         img.classList.add("bg-main-dark", "p-1");
                       }}
                     />
-                    <span>{user.username}</span>
+                    <span className="truncate">{user.username}</span>
                   </div>
                 </td>
                 <td className="py-3 px-6 text-sm text-white">
@@ -197,6 +228,39 @@ export default function LeaderboardTable({
                     <span className="text-[#6e7787]">–</span>
                   ) : (
                     user.pageViews.toLocaleString()
+                  )}
+                </td>
+                <td className="py-3 px-6 text-sm text-white">
+                  {user.achievements === undefined ? (
+                    <span className="text-[#6e7787]">–</span>
+                  ) : (
+                    user.achievements.toLocaleString()
+                  )}
+                </td>
+                {/* The share comes first, in a fixed-width slot, so the
+                    percentages line up down the column like the other numbers.
+                    Remilia writes some titles in capitals and some not, so
+                    all are set in small capitals. max-w-0 on the cell is
+                    what lets a long title truncate in a fixed-layout table. */}
+                <td className="max-w-0 py-3 px-6 text-sm">
+                  {user.rarest ? (
+                    <div
+                      className="flex items-baseline gap-3"
+                      title={`${user.rarest.title}: owned by ${formatShare(user.rarest.share)} of users`}
+                    >
+                      <span
+                        className={`w-11 shrink-0 tabular-nums ${
+                          user.rarest.share < 0.01 ? "text-white" : "text-[#6e7787]"
+                        }`}
+                      >
+                        {formatShare(user.rarest.share)}
+                      </span>
+                      <span className="min-w-0 truncate text-[11px] uppercase tracking-[0.06em] text-[#8b93a1]">
+                        {user.rarest.title}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[#6e7787]">–</span>
                   )}
                 </td>
               </tr>

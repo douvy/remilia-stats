@@ -49,7 +49,7 @@ const fetcher = async (url: string) => {
   return res.json();
 };
 
-type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "user";
+type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "achievements" | "rarest" | "user";
 type SortDirection = "asc" | "desc";
 
 export default function Home() {
@@ -102,6 +102,8 @@ export default function Home() {
     pokes: user.pokes ?? 0,
     socialCredit: user.socialCredit ?? 0,
     pageViews: user.pageViews,
+    achievements: user.achievements,
+    rarest: user.rarest,
   }));
 
   const currentData = users;

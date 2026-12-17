@@ -8,7 +8,9 @@ interface LeaderCardsProps {
   isLoading?: boolean;
 }
 
-const STAT_LABELS: Record<LeaderStat, { label: string; icon: ReactNode }> = {
+type CardStat = Exclude<LeaderStat, "achievements">;
+
+const STAT_LABELS: Record<CardStat, { label: string; icon: ReactNode }> = {
   beetles: {
     label: "Most Beetles",
     icon: <i className="fa-regular fa-bug text-soft-blue" aria-hidden="true" />,
@@ -27,7 +29,8 @@ const STAT_LABELS: Record<LeaderStat, { label: string; icon: ReactNode }> = {
   },
 };
 
-const CARD_ORDER: LeaderStat[] = ["beetles", "pokes", "socialCredit", "pageViews"];
+// Achievements has a leader too, but four cards is what fits one row
+const CARD_ORDER: CardStat[] = ["beetles", "pokes", "socialCredit", "pageViews"];
 
 // Shared by the loaded card and its skeleton
 const CARD =
@@ -82,8 +85,8 @@ function Gap({ lead }: { lead: number }) {
   );
 }
 
-function LeaderCard({ leader }: { leader: Leader }) {
-  const { label, icon } = STAT_LABELS[leader.stat];
+function LeaderCard({ leader, stat }: { leader: Leader; stat: CardStat }) {
+  const { label, icon } = STAT_LABELS[stat];
   const value = leader.value.toLocaleString();
 
   return (
@@ -136,7 +139,10 @@ function LeaderCardSkeleton() {
 // Separate cards, one per stat.
 export default function LeaderCards({ leaders, isLoading = false }: LeaderCardsProps) {
   const byStat = new Map(leaders.map((leader) => [leader.stat, leader]));
-  const cards = CARD_ORDER.map((stat) => byStat.get(stat)).filter((leader): leader is Leader => !!leader);
+  const cards = CARD_ORDER.flatMap((stat) => {
+    const leader = byStat.get(stat);
+    return leader ? [{ stat, leader }] : [];
+  });
 
   // Nothing to show and nothing on the way: leave the space to the table
   if (!isLoading && cards.length === 0) return null;
@@ -147,7 +153,7 @@ export default function LeaderCards({ leaders, isLoading = false }: LeaderCardsP
     <section aria-label="Leaders" className={`mb-6 grid gap-2 md:mb-8 md:gap-4 ${GRID[count] ?? ""}`}>
       {isLoading
         ? CARD_ORDER.map((stat) => <LeaderCardSkeleton key={stat} />)
-        : cards.map((leader) => <LeaderCard key={leader.stat} leader={leader} />)}
+        : cards.map(({ stat, leader }) => <LeaderCard key={stat} stat={stat} leader={leader} />)}
     </section>
   );
 }

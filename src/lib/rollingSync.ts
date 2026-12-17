@@ -1,4 +1,5 @@
 import type { StoredUser } from './leaderboardStore';
+import type { RarestAchievement } from './achievements';
 
 export interface UserStatsRecord {
   username: string;
@@ -9,6 +10,9 @@ export interface UserStatsRecord {
   socialCredit: number;
   // Added later than the rest: absent on records not refetched since
   pageViews?: number;
+  achievements?: number;
+  // Absent too when the user has no achievements
+  rarest?: RarestAchievement;
 }
 
 // One record per user, keyed by lowercase username.
@@ -74,6 +78,7 @@ export function buildLeaderboard(records: UserRecords): StoredUser[] {
   const pokesRanks = rankBy(users, user => user.pokes);
   const socialCreditRanks = rankBy(users, user => user.socialCredit);
   const pageViewsRanks = rankBy(users, user => user.pageViews ?? 0);
+  const achievementsRanks = rankBy(users, user => user.achievements ?? 0);
 
   return [...users]
     .sort((a, b) => b.beetles - a.beetles)
@@ -83,6 +88,7 @@ export function buildLeaderboard(records: UserRecords): StoredUser[] {
       pokesRank: pokesRanks.get(user.username)!,
       socialCreditRank: socialCreditRanks.get(user.username)!,
       pageViewsRank: pageViewsRanks.get(user.username)!,
+      achievementsRank: achievementsRanks.get(user.username)!,
     }));
 }
 

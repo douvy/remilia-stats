@@ -2,6 +2,7 @@ import { hashGetAll, hashSet, parseStored, type RedisClient } from './redis';
 import { normalizePfpUrl } from './pfp';
 import type { RemiliaProfile } from '@/types/remilia';
 import { parseSocialCredit } from './socialCredit';
+import { pickRarestAchievement } from './achievements';
 import { extractFriendHandles } from './friends';
 import {
   buildLeaderboard,
@@ -98,6 +99,8 @@ async function fetchUserStats(username: string): Promise<UserStatsRecord> {
     pokes: Number(profile.user.pokes) || 0,
     socialCredit: parseSocialCredit(profile.user.socialCredit),
     pageViews: Number(profile.user.pageViews) || 0,
+    achievements: Number(profile.user.achievementsCount) || 0,
+    rarest: pickRarestAchievement(profile.user.allAchievements),
   };
 }
 
