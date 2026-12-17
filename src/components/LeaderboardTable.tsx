@@ -37,6 +37,14 @@ export default function LeaderboardTable({
   onSort,
   onUserClick,
 }: LeaderboardTableProps) {
+  // The rarer the achievement, the brighter its share: green when fewer than
+  // 1 in 1,000 users own it, white under 1%, muted otherwise.
+  const shareTone = (share: number) => {
+    if (share < 0.001) return "text-soft-lime-green";
+    if (share < 0.01) return "text-white";
+    return "text-[#6e7787]";
+  };
+
   const getSortIcon = (field: SortField) => {
     if (field !== sortField) return "";
     return sortDirection === "desc"
@@ -58,7 +66,7 @@ export default function LeaderboardTable({
   // rank and user columns pinned so every number stays next to its name.
   return (
     <div className="overflow-x-auto border border-[#243147] rounded-lg">
-      <table className="w-[910px] table-fixed md:w-full">
+      <table className="w-[960px] table-fixed md:w-full">
         <thead>
           <tr className="border-b border-[#20242b] bg-gradient-to-b from-[#22252c] to-[#16171b]">
             <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[48px] md:w-[6%] max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
@@ -70,7 +78,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("rank")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[164px] md:w-[18%] max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[164px] md:w-[16%] max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
               <button
                 onClick={() => onSort("user")}
                 className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -132,7 +140,7 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[200px] md:w-[22%]">
+            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[250px] md:w-[24%]">
               <button
                 onClick={() => onSort("rarest")}
                 className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -242,22 +250,17 @@ export default function LeaderboardTable({
                 {/* The share comes first, in a fixed-width slot, so the
                     percentages line up down the column like the other numbers.
                     Remilia writes some titles in capitals and some not, so
-                    all are set in small capitals. max-w-0 on the cell is
-                    what lets a long title truncate in a fixed-layout table. */}
-                <td className="max-w-0 py-3 px-6 text-sm">
+                    all are set in capitals. The title wraps instead of being
+                    cut off: two 15px lines are 30px, which fits inside the
+                    row height the 32px avatar already sets, so a long title
+                    never makes its row taller. */}
+                <td className="py-2 px-3 md:px-6 text-sm">
                   {user.rarest ? (
-                    <div
-                      className="flex items-baseline gap-3"
-                      title={`${user.rarest.title}: owned by ${formatShare(user.rarest.share)} of users`}
-                    >
-                      <span
-                        className={`w-11 shrink-0 tabular-nums ${
-                          user.rarest.share < 0.01 ? "text-white" : "text-[#6e7787]"
-                        }`}
-                      >
+                    <div className="flex items-center gap-3">
+                      <span className={`w-11 shrink-0 tabular-nums ${shareTone(user.rarest.share)}`}>
                         {formatShare(user.rarest.share)}
                       </span>
-                      <span className="min-w-0 truncate text-[11px] uppercase tracking-[0.06em] text-[#8b93a1]">
+                      <span className="min-w-0 text-xs font-medium uppercase leading-[15px] tracking-[0.04em] text-[#c5cad3] [overflow-wrap:anywhere] [text-wrap:balance]">
                         {user.rarest.title}
                       </span>
                     </div>
