@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { formatShare } from "@/lib/achievements";
 
 type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "achievements" | "rarest" | "user";
 type SortDirection = "asc" | "desc";
+type NumberField = "beetles" | "pokes" | "socialCredit" | "pageViews" | "achievements";
 
 interface User {
   rank: number;
@@ -28,6 +30,58 @@ interface LeaderboardTableProps {
   onUserClick: (username: string) => void;
 }
 
+interface Column {
+  field: SortField;
+  label: string;
+  // Width in px when the table is at its narrowest (1002px in all). On a
+  // wider screen a fixed-layout table shares the spare width between the
+  // columns in these same proportions, so no breakpoint widths are needed.
+  width: number;
+  // Number columns are right-aligned so thousands sit under thousands
+  numeric?: boolean;
+  skeleton: string;
+}
+
+const COLUMNS: Column[] = [
+  { field: "rank", label: "Rank", width: 48, skeleton: "w-6" },
+  { field: "user", label: "User", width: 164, skeleton: "w-28" },
+  { field: "beetles", label: "Beetles", width: 84, numeric: true, skeleton: "w-12" },
+  { field: "pokes", label: "Pokes", width: 84, numeric: true, skeleton: "w-12" },
+  { field: "socialCredit", label: "Social Credit", width: 144, numeric: true, skeleton: "w-10" },
+  { field: "pageViews", label: "Views", width: 88, numeric: true, skeleton: "w-12" },
+  { field: "achievements", label: "Achievements", width: 140, numeric: true, skeleton: "w-8" },
+  { field: "rarest", label: "Rarest", width: 250, skeleton: "w-40" },
+];
+
+const NUMBER_FIELDS: NumberField[] = ["beetles", "pokes", "socialCredit", "pageViews", "achievements"];
+
+const CELL = "h-11 px-3 md:px-4";
+// Below lg the table is wider than the screen and scrolls sideways, with the
+// rank and user columns pinned so every number stays next to its name.
+const PIN_RANK = "max-lg:sticky max-lg:left-0 max-lg:z-10";
+const PIN_USER = "max-lg:sticky max-lg:left-[48px] max-lg:z-10 max-lg:shadow-[inset_-1px_0_0_#23262d]";
+const pin = (field: SortField) => (field === "rank" ? PIN_RANK : field === "user" ? PIN_USER : "");
+
+const MISSING = <span className="text-[#565d6b]">–</span>;
+
+// The rarer the achievement, the stronger its colour: green when fewer than
+// 1 in 1,000 users own it, white under 1%, muted otherwise. The title badge
+// is built the way zed.dev builds its small badges: 20px tall, 2px radius,
+// 11px text, with the border and fill as faint tints of the text colour.
+function rarityTone(share: number) {
+  if (share < 0.001)
+    return {
+      share: "text-soft-lime-green",
+      badge: "border-soft-lime-green/25 bg-soft-lime-green/10 text-soft-lime-green",
+    };
+  if (share < 0.01)
+    return {
+      share: "text-white",
+      badge: "border-white/15 bg-white/[0.06] text-[#e6e8ec]",
+    };
+  return { share: "text-[#6e7787]", badge: "border-[#2d323b] text-[#8b93a1]" };
+}
+
 export default function LeaderboardTable({
   users,
   isLoading,
@@ -37,30 +91,8 @@ export default function LeaderboardTable({
   onSort,
   onUserClick,
 }: LeaderboardTableProps) {
-  // The rarer the achievement, the stronger its colour: green when fewer than
-  // 1 in 1,000 users own it, white under 1%, muted otherwise. The title badge
-  // is built the way zed.dev builds its small badges: 20px tall, 2px radius,
-  // 11px text, with the border and fill as faint tints of the text colour.
-  const rarityTone = (share: number) => {
-    if (share < 0.001)
-      return {
-        share: "text-soft-lime-green",
-        badge: "border-soft-lime-green/25 bg-soft-lime-green/10 text-soft-lime-green",
-      };
-    if (share < 0.01)
-      return {
-        share: "text-white",
-        badge: "border-white/15 bg-white/[0.06] text-[#e6e8ec]",
-      };
-    return { share: "text-[#6e7787]", badge: "border-[#2d323b] text-[#8b93a1]" };
-  };
-
-  const getSortIcon = (field: SortField) => {
-    if (field !== sortField) return "";
-    return sortDirection === "desc"
-      ? "fa-regular fa-angle-down text-white"
-      : "fa-regular fa-angle-up text-white";
-  };
+  // The default order ("rank") is by beetles, so that column is the lit one
+  const litField: SortField = sortField === "rank" ? "beetles" : sortField;
 
   // Pre-compute rank counts for tie detection
   const rankCounts = users.reduce((acc, u) => {
@@ -72,154 +104,93 @@ export default function LeaderboardTable({
     return rankCounts[rank] > 1 ? `T${rank}` : rank.toString();
   };
 
-  // Phones: the table keeps its full width and scrolls sideways, with the
-  // rank and user columns pinned so every number stays next to its name.
+  // The frame matches the leader cards: 2px corners, one hairline colour and
+  // the same darker bottom edge.
   return (
-    <div className="overflow-x-auto border border-[#243147] rounded-lg">
-      <table className="w-[960px] table-fixed md:w-full">
+    <div className="overflow-x-auto rounded-sm border border-[#2d323b] shadow-[inset_0_-2px_0_0_#23252a]">
+      <table className="w-[1002px] min-w-full table-fixed">
+        <colgroup>
+          {COLUMNS.map((column) => (
+            <col key={column.field} style={{ width: column.width }} />
+          ))}
+        </colgroup>
         <thead>
-          <tr className="border-b border-[#20242b] bg-gradient-to-b from-[#22252c] to-[#16171b]">
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[48px] md:w-[6%] max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
-              <button
-                onClick={() => onSort("rank")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                RANK
-                <i className={`${getSortIcon("rank")} text-xs align-middle`} />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[164px] md:w-[16%] max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-gradient-to-b max-md:from-[#22252c] max-md:to-[#16171b]">
-              <button
-                onClick={() => onSort("user")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                USER
-                <i className={`${getSortIcon("user")} text-xs align-middle`} />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[94px] md:w-[10%]">
-              <button
-                onClick={() => onSort("beetles")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                BEETLES
-                <i
-                  className={`${getSortIcon("beetles")} text-xs align-middle`}
-                />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[84px] md:w-[9%]">
-              <button
-                onClick={() => onSort("pokes")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                POKES
-                <i className={`${getSortIcon("pokes")} text-xs align-middle`} />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[116px] md:w-[13%]">
-              <button
-                onClick={() => onSort("socialCredit")}
-                className="flex items-center gap-2 whitespace-nowrap text-[#6e7787] hover:text-white transition-colors"
-              >
-                SOCIAL CREDIT
-                <i
-                  className={`${getSortIcon("socialCredit")} text-xs align-middle`}
-                />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[84px] md:w-[9%]">
-              <button
-                onClick={() => onSort("pageViews")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                VIEWS
-                <i
-                  className={`${getSortIcon("pageViews")} text-xs align-middle`}
-                />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[124px] md:w-[13%]">
-              <button
-                onClick={() => onSort("achievements")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                ACHIEVEMENTS
-                <i
-                  className={`${getSortIcon("achievements")} text-xs align-middle`}
-                />
-              </button>
-            </th>
-            <th className="py-3 px-3 md:px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[250px] md:w-[24%]">
-              <button
-                onClick={() => onSort("rarest")}
-                className="flex items-center gap-1 md:gap-2 text-[#6e7787] hover:text-white transition-colors"
-              >
-                RAREST
-                <i className={`${getSortIcon("rarest")} text-xs align-middle`} />
-              </button>
-            </th>
+          <tr className="border-b border-[#2d323b] bg-[#181a1f]">
+            {COLUMNS.map((column) => {
+              const sorted = column.field === sortField;
+              return (
+                <th
+                  key={column.field}
+                  aria-sort={sorted ? (sortDirection === "desc" ? "descending" : "ascending") : undefined}
+                  className={`h-9 px-3 md:px-4 bg-[#181a1f] font-medium ${pin(column.field)}`}
+                >
+                  {/* The arrow sits on the inner side of a right-aligned
+                      label, so the label's edge lines up with its numbers.
+                      Its slot is always there, so sorting never shifts the
+                      label; an unsorted column shows it faintly on hover. */}
+                  <button
+                    onClick={() => onSort(column.field)}
+                    className={`group/sort flex w-full items-center gap-1 whitespace-nowrap rounded-sm text-[11px] uppercase tracking-[0.08em] outline-none transition-colors hover:text-white focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-soft-blue/50 ${
+                      column.numeric ? "flex-row-reverse" : ""
+                    } ${sorted ? "text-white" : "text-[#6e7787]"}`}
+                  >
+                    {column.label}
+                    <i
+                      aria-hidden="true"
+                      className={`fa-regular w-3 text-center text-[11px] ${
+                        sorted
+                          ? sortDirection === "desc"
+                            ? "fa-angle-down"
+                            : "fa-angle-up"
+                          : "fa-angle-down opacity-0 group-hover/sort:opacity-40"
+                      }`}
+                    />
+                  </button>
+                </th>
+              );
+            })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#20242b]">
+        <tbody className="divide-y divide-[#1f2229]">
           {isLoading && users.length === 0 ? (
-            <>
-              {[...Array(10)].map((_, i) => (
-                <tr key={i} className="bg-[#171924]">
-                  <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-inherit">
-                    <div className="h-5 w-8 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-inherit">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-[#20222a] rounded-md animate-pulse"></div>
-                      <div className="h-5 w-24 bg-[#20222a] rounded animate-pulse"></div>
+            [...Array(12)].map((_, i) => (
+              <tr key={i} className="bg-background">
+                {COLUMNS.map((column) => (
+                  <td key={column.field} className={`${CELL} bg-inherit ${pin(column.field)}`}>
+                    <div className={`flex items-center gap-3 ${column.numeric ? "justify-end" : ""}`}>
+                      {column.field === "user" && (
+                        <div className="h-7 w-7 shrink-0 animate-pulse rounded-sm bg-[#20222a]" />
+                      )}
+                      <div className={`h-3.5 ${column.skeleton} animate-pulse rounded-sm bg-[#20222a]`} />
                     </div>
                   </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-12 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-16 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-10 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                  <td className="py-3 px-3 md:px-6">
-                    <div className="h-5 w-40 bg-[#20222a] rounded animate-pulse"></div>
-                  </td>
-                </tr>
-              ))}
-            </>
+                ))}
+              </tr>
+            ))
           ) : users.length === 0 ? (
             <tr>
-              <td colSpan={8} className="py-12 text-center text-[#6e7787]">
+              <td colSpan={COLUMNS.length} className="py-12 text-center text-sm text-[#6e7787]">
                 {searchQuery
                   ? `No users found matching "${searchQuery}"`
                   : "No users found"}
               </td>
             </tr>
           ) : (
-            users.map((user, index) => (
+            users.map((user) => (
               <tr
                 key={user.username}
                 onClick={() => onUserClick(user.username)}
-                className="bg-background hover:bg-[#171a22] transition-colors duration-100 cursor-pointer"
+                className="group cursor-pointer bg-background transition-colors duration-100 hover:bg-[#171a22]"
               >
-                <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-0 max-md:z-10 max-md:bg-inherit text-sm font-medium text-white">
+                <td className={`${CELL} bg-inherit text-sm tabular-nums text-[#8b93a1] ${PIN_RANK}`}>
                   {formatRank(user.rank)}
                 </td>
-                <td className="py-3 px-3 md:px-6 max-md:sticky max-md:left-[48px] max-md:z-10 max-md:shadow-[inset_-1px_0_0_#20242b] max-md:bg-inherit text-sm font-medium text-white">
-                  <div className="flex min-w-0 items-center gap-2 md:gap-3">
+                <td className={`${CELL} bg-inherit text-sm font-medium ${PIN_USER}`}>
+                  <div className="flex min-w-0 items-center gap-2.5">
                     <img
                       src={user.pfpUrl}
-                      alt={user.displayName}
-                      className="w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-md"
+                      alt=""
+                      className="h-7 w-7 shrink-0 rounded-sm"
                       loading="lazy"
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
@@ -227,48 +198,44 @@ export default function LeaderboardTable({
                         img.classList.add("bg-main-dark", "p-1");
                       }}
                     />
-                    <span className="truncate">{user.username}</span>
+                    {/* A real link, so a profile opens in a new tab like any
+                        other. The row's own click would navigate a second
+                        time, so the link's click stops there. */}
+                    <Link
+                      href={`/${user.username}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="min-w-0 truncate rounded-sm text-white outline-none transition-colors duration-100 group-hover:text-soft-blue focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-soft-blue/50"
+                    >
+                      {user.username}
+                    </Link>
                   </div>
                 </td>
-                <td className="py-3 px-3 md:px-6 text-sm text-white">
-                  {user.beetles.toLocaleString()}
-                </td>
-                <td className="py-3 px-3 md:px-6 text-sm text-white">
-                  {typeof user.pokes === "number"
-                    ? user.pokes.toLocaleString()
-                    : user.pokes}
-                </td>
-                <td className="py-3 px-3 md:px-6 text-sm text-white">
-                  {typeof user.socialCredit === "number"
-                    ? user.socialCredit.toLocaleString()
-                    : user.socialCredit}
-                </td>
-                <td className="py-3 px-3 md:px-6 text-sm text-white">
-                  {user.pageViews === undefined ? (
-                    <span className="text-[#6e7787]">–</span>
-                  ) : (
-                    user.pageViews.toLocaleString()
-                  )}
-                </td>
-                <td className="py-3 px-3 md:px-6 text-sm text-white">
-                  {user.achievements === undefined ? (
-                    <span className="text-[#6e7787]">–</span>
-                  ) : (
-                    user.achievements.toLocaleString()
-                  )}
-                </td>
+                {/* Only the column the table is sorted by is white, so it is
+                    plain what the order is based on. */}
+                {NUMBER_FIELDS.map((field) => {
+                  const value = user[field];
+                  return (
+                    <td
+                      key={field}
+                      className={`${CELL} text-right text-sm tabular-nums ${
+                        field === litField ? "text-white" : "text-[#a3aab6]"
+                      }`}
+                    >
+                      {typeof value === "number" ? value.toLocaleString() : MISSING}
+                    </td>
+                  );
+                })}
                 {/* The share comes first, in a fixed-width slot, so the
                     percentages line up down the column like the other numbers.
                     Remilia writes some titles in capitals and some not, so
                     all are set in capitals. The title wraps instead of being
                     cut off: a two-line badge is 34px, which fits inside the
-                    row height the avatar column already sets, so a long
-                    title never makes its row taller. */}
-                <td className="py-2 px-3 md:px-6 text-sm">
+                    44px row, so a long title never makes its row taller. */}
+                <td className="h-11 px-3 py-1 text-sm md:px-4">
                   {user.rarest ? (
                     <div className="flex items-center gap-3">
                       <span
-                        className={`w-11 shrink-0 tabular-nums ${rarityTone(user.rarest.share).share}`}
+                        className={`w-11 shrink-0 text-right tabular-nums ${rarityTone(user.rarest.share).share}`}
                       >
                         {formatShare(user.rarest.share)}
                       </span>
@@ -279,7 +246,7 @@ export default function LeaderboardTable({
                       </span>
                     </div>
                   ) : (
-                    <span className="text-[#6e7787]">–</span>
+                    MISSING
                   )}
                 </td>
               </tr>
