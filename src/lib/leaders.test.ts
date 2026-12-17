@@ -36,3 +36,19 @@ test('a single user leads with no gap, and an empty board has no leaders', () =>
   assert.deepEqual(pickLeaders([user('a', 3, 2, 1)]).map(l => l.lead), [0, 0, 0]);
   assert.deepEqual(pickLeaders([]), []);
 });
+
+test('adds a page views leader once nearly every user has a view count', () => {
+  const viewed = (username: string, pageViews?: number) => ({ ...user(username, 1, 1, 1), pageViews });
+  const full = Array.from({ length: 20 }, (_, i) => viewed(`u${i}`, i * 10));
+
+  const views = pickLeaders(full).find(l => l.stat === 'pageViews');
+  assert.deepEqual([views?.username, views?.value, views?.lead], ['u19', 190, 10]);
+
+  // One user in twenty without a count (a profile that keeps failing) is fine
+  const oneMissing = [...full.slice(0, 19), viewed('late')];
+  assert.equal(pickLeaders(oneMissing).some(l => l.stat === 'pageViews'), true);
+
+  // Mid-rollout, when most users have not been refetched yet, there is no card
+  const mostMissing = [...full.slice(0, 5), ...Array.from({ length: 15 }, (_, i) => viewed(`m${i}`))];
+  assert.equal(pickLeaders(mostMissing).some(l => l.stat === 'pageViews'), false);
+});

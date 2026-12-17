@@ -97,6 +97,7 @@ async function fetchUserStats(username: string): Promise<UserStatsRecord> {
     beetles: Number(profile.user.beetles) || 0,
     pokes: Number(profile.user.pokes) || 0,
     socialCredit: parseSocialCredit(profile.user.socialCredit),
+    pageViews: Number(profile.user.pageViews) || 0,
   };
 }
 

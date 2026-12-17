@@ -29,6 +29,7 @@ export interface RemiliaProfile {
     pokes: number;
     socialCredit: number;
     friendCount: number;
+    pageViews?: number;
   };
   isAuthenticated: boolean;
   isOwnProfile: boolean;
@@ -44,6 +45,7 @@ export interface UserStats {
   beetles: number;
   pokes: number;
   socialCredit: number;
+  pageViews?: number;
 }
 
 // Leaderboard specific types

@@ -7,6 +7,8 @@ export interface UserStatsRecord {
   beetles: number;
   pokes: number;
   socialCredit: number;
+  // Added later than the rest: absent on records not refetched since
+  pageViews?: number;
 }
 
 // One record per user, keyed by lowercase username.
@@ -71,6 +73,7 @@ export function buildLeaderboard(records: UserRecords): StoredUser[] {
   const beetlesRanks = rankBy(users, user => user.beetles);
   const pokesRanks = rankBy(users, user => user.pokes);
   const socialCreditRanks = rankBy(users, user => user.socialCredit);
+  const pageViewsRanks = rankBy(users, user => user.pageViews ?? 0);
 
   return [...users]
     .sort((a, b) => b.beetles - a.beetles)
@@ -79,6 +82,7 @@ export function buildLeaderboard(records: UserRecords): StoredUser[] {
       rank: beetlesRanks.get(user.username)!,
       pokesRank: pokesRanks.get(user.username)!,
       socialCreditRank: socialCreditRanks.get(user.username)!,
+      pageViewsRank: pageViewsRanks.get(user.username)!,
     }));
 }
 

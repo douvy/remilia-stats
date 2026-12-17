@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStoredLeaderboard, type StoredUser } from '@/lib/leaderboardStore';
 
-const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'rank', 'pokesRank', 'socialCreditRank'] as const;
+const NUMERIC_SORT_FIELDS = ['beetles', 'pokes', 'socialCredit', 'pageViews', 'rank', 'pokesRank', 'socialCreditRank'] as const;
 type NumericSortField = typeof NUMERIC_SORT_FIELDS[number];
 
 function isNumericSortField(field: string): field is NumericSortField {
@@ -87,6 +87,8 @@ export async function GET(request: NextRequest) {
         displayRank = user.pokesRank || user.rank;
       } else if (sortBy === 'socialCredit') {
         displayRank = user.socialCreditRank || user.rank;
+      } else if (sortBy === 'pageViews') {
+        displayRank = user.pageViewsRank || user.rank;
       }
 
       return {

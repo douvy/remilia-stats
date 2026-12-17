@@ -18,35 +18,42 @@ const STAT_LABELS: Record<LeaderStat, { label: string; icon: ReactNode }> = {
     icon: <i className="fa-regular fa-hand-point-up text-soft-blue" aria-hidden="true" />,
   },
   socialCredit: {
-    label: "Highest Social Credit",
+    label: "Most Credit",
     icon: <SocialCreditIcon className="w-3.5 h-3.5" />,
+  },
+  pageViews: {
+    label: "Most Views",
+    icon: <i className="fa-regular fa-eye text-soft-blue" aria-hidden="true" />,
   },
 };
 
-const CARD_ORDER: LeaderStat[] = ["beetles", "pokes", "socialCredit"];
+const CARD_ORDER: LeaderStat[] = ["beetles", "pokes", "socialCredit", "pageViews"];
 
 // Shared by the loaded card and its skeleton
-// Square corners, so the rails that join the cards meet their borders cleanly
 const CARD =
-  "relative z-[1] border border-[#2d323b] bg-[#181a1f] shadow-[inset_0_-2px_0_0_#23252a]";
+  "rounded-sm border border-[#2d323b] bg-[#181a1f] shadow-[inset_0_-2px_0_0_#23252a]";
 
-// A 1px rail joining the cards across the gaps. Desktop: along the top and
-// the bottom of the row. Phones, where the cards stack: down each side.
-const RAIL = "pointer-events-none absolute bg-[#2d323b] h-full w-px md:h-px md:w-full";
+// Four across needs ~300px a card, so that waits for wide screens; between
+// phone and wide the cards sit two by two. Three cards (no views leader yet)
+// fit in one row from tablet up.
+const GRID: Record<number, string> = {
+  3: "md:grid-cols-3",
+  4: "md:grid-cols-2 xl:grid-cols-4",
+};
 
-// The five-petal blossom from the site logo, pinned to the four outer corners
-// of the row. Drawn as one thin outline (the union of five petal circles) and
-// filled with the page colour so the lines do not show through it.
+// The five-petal blossom from the site logo, pinned over each card's top-left
+// corner. Drawn as one thin outline (the union of five petal circles) and
+// filled with the page colour so the card border stops at it.
 // Purely decorative.
-function Blossom({ className }: { className: string }) {
+function Blossom() {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 12 12"
-      className={`pointer-events-none absolute z-20 size-3 fill-[#14161f] stroke-[#465064] ${className}`}
+      className="pointer-events-none absolute -left-[6px] -top-[6px] size-3 fill-[#14161f] stroke-[#465064] transition-[stroke] duration-150 group-hover:stroke-[#6b7a96]"
     >
       <path d="M3.86 3.05 A2.15 2.15 0 0 1 8.14 3.05 A2.15 2.15 0 0 1 9.46 7.13 A2.15 2.15 0 0 1 6.00 9.64 A2.15 2.15 0 0 1 2.54 7.13 A2.15 2.15 0 0 1 3.86 3.05Z" strokeWidth="0.75" strokeLinejoin="round" />
-      <circle cx="6" cy="6" r="0.7" className="fill-[#465064] stroke-none" />
+      <circle cx="6" cy="6" r="0.7" className="fill-[#465064] stroke-none transition-[fill] duration-150 group-hover:fill-[#6b7a96]" />
     </svg>
   );
 }
@@ -70,7 +77,7 @@ function Gap({ lead }: { lead: number }) {
   if (lead <= 0) return <>tied for #1</>;
   return (
     <>
-      <span className="text-soft-lime-green">+{lead.toLocaleString()}</span> ahead of #2
+      <span className="text-soft-lime-green">+{lead.toLocaleString()}</span> vs #2
     </>
   );
 }
@@ -83,8 +90,9 @@ function LeaderCard({ leader }: { leader: Leader }) {
     <Link
       href={`/${leader.username}`}
       aria-label={`${label}: ${leader.displayName}, ${value}`}
-      className={`${CARD} group flex items-center gap-3 px-4 py-3 outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:z-10 hover:border-[#465064] hover:bg-[#1c1f26] hover:shadow-[6px_6px_0_0_rgba(101,160,253,0.08)] focus-visible:z-10 focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-soft-blue/50 md:px-5 md:py-4 md:active:translate-y-px md:active:scale-[.99] motion-reduce:transform-none`}
+      className={`${CARD} group relative flex items-center gap-3 px-4 py-3 outline-none transition-[background-color,border-color,box-shadow] duration-150 hover:border-[#465064] hover:bg-[#1c1f26] hover:shadow-[6px_6px_0_0_rgba(101,160,253,0.08)] focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-soft-blue/50 md:px-5 md:py-4 md:active:translate-y-px md:active:scale-[.99] motion-reduce:transform-none`}
     >
+      <Blossom />
       <Avatar leader={leader} className="size-9 md:size-10" />
       {/* Both text columns are exactly as tall as the avatar (36px on phones,
           40px on desktop), so their top and bottom edges line up with it */}
@@ -113,7 +121,8 @@ function LeaderCard({ leader }: { leader: Leader }) {
 function LeaderCardSkeleton() {
   const block = "rounded-sm bg-[#20222a] animate-pulse";
   return (
-    <div aria-hidden="true" className={`${CARD} flex items-center gap-3 px-4 py-3 md:px-5 md:py-4`}>
+    <div aria-hidden="true" className={`${CARD} relative flex items-center gap-3 px-4 py-3 md:px-5 md:py-4`}>
+      <Blossom />
       <div className={`size-9 shrink-0 md:size-10 ${block}`} />
       <div className="flex-1">
         <div className={`h-3 w-24 ${block}`} />
@@ -124,8 +133,7 @@ function LeaderCardSkeleton() {
   );
 }
 
-// Three separate cards with a gap between them, one per stat, joined by two
-// rails and marked with a blossom at each outer corner.
+// Separate cards, one per stat.
 export default function LeaderCards({ leaders, isLoading = false }: LeaderCardsProps) {
   const byStat = new Map(leaders.map((leader) => [leader.stat, leader]));
   const cards = CARD_ORDER.map((stat) => byStat.get(stat)).filter((leader): leader is Leader => !!leader);
@@ -133,14 +141,10 @@ export default function LeaderCards({ leaders, isLoading = false }: LeaderCardsP
   // Nothing to show and nothing on the way: leave the space to the table
   if (!isLoading && cards.length === 0) return null;
 
+  const count = isLoading ? CARD_ORDER.length : cards.length;
+
   return (
-    <section aria-label="Leaders" className="relative mb-6 grid gap-2 md:mb-8 md:grid-cols-3 md:gap-4">
-      <span aria-hidden="true" className={`${RAIL} left-0 top-0`} />
-      <span aria-hidden="true" className={`${RAIL} bottom-0 right-0`} />
-      <Blossom className="-left-[6px] -top-[6px]" />
-      <Blossom className="-right-[6px] -top-[6px]" />
-      <Blossom className="-bottom-[6px] -left-[6px]" />
-      <Blossom className="-bottom-[6px] -right-[6px]" />
+    <section aria-label="Leaders" className={`mb-6 grid gap-2 md:mb-8 md:gap-4 ${GRID[count] ?? ""}`}>
       {isLoading
         ? CARD_ORDER.map((stat) => <LeaderCardSkeleton key={stat} />)
         : cards.map((leader) => <LeaderCard key={leader.stat} leader={leader} />)}

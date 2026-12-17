@@ -9,9 +9,11 @@ export interface StoredUser {
   beetles: number;
   pokes: number;
   socialCredit: number;
+  pageViews?: number;
   rank: number;
   pokesRank?: number;
   socialCreditRank?: number;
+  pageViewsRank?: number;
 }
 
 export interface StoredLeaderboard {

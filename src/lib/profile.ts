@@ -67,6 +67,7 @@ export async function getProfile(username: string): Promise<ProfileResult> {
           beetles: Number(user.beetles) || 0,
           pokes: Number(user.pokes) || 0,
           socialCredit: parseSocialCredit(user.socialCredit),
+          pageViews: Number(user.pageViews) || 0,
         },
       };
       await hashSet(redis, USER_RECORDS_KEY, { [recordKey(name)]: JSON.stringify(record) });

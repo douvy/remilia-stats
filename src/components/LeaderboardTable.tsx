@@ -1,4 +1,4 @@
-type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "user";
+type SortField = "rank" | "beetles" | "pokes" | "socialCredit" | "pageViews" | "user";
 type SortDirection = "asc" | "desc";
 
 interface User {
@@ -9,6 +9,8 @@ interface User {
   beetles: number;
   pokes: number;
   socialCredit: number;
+  // Missing until the user's profile has been refetched since views were added
+  pageViews?: number;
 }
 
 interface LeaderboardTableProps {
@@ -52,7 +54,7 @@ export default function LeaderboardTable({
       <table className="min-w-full overflow-hidden table-fixed">
         <thead>
           <tr className="border-b border-[#20242b] bg-gradient-to-b from-[#22252c] to-[#16171b]">
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-1/6">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[10%]">
               <button
                 onClick={() => onSort("rank")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -61,7 +63,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("rank")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-1/3">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[30%]">
               <button
                 onClick={() => onSort("user")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -70,7 +72,7 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("user")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-1/6">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
               <button
                 onClick={() => onSort("beetles")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -81,7 +83,7 @@ export default function LeaderboardTable({
                 />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-1/6">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
               <button
                 onClick={() => onSort("pokes")}
                 className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
@@ -90,14 +92,25 @@ export default function LeaderboardTable({
                 <i className={`${getSortIcon("pokes")} text-xs align-middle`} />
               </button>
             </th>
-            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-1/6">
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
               <button
                 onClick={() => onSort("socialCredit")}
-                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+                className="flex items-center gap-2 whitespace-nowrap text-[#6e7787] hover:text-white transition-colors"
               >
                 SOCIAL CREDIT
                 <i
                   className={`${getSortIcon("socialCredit")} text-xs align-middle`}
+                />
+              </button>
+            </th>
+            <th className="py-3 px-6 text-left text-xs font-medium text-[#6e7787] uppercase tracking-wider w-[15%]">
+              <button
+                onClick={() => onSort("pageViews")}
+                className="flex items-center gap-2 text-[#6e7787] hover:text-white transition-colors"
+              >
+                VIEWS
+                <i
+                  className={`${getSortIcon("pageViews")} text-xs align-middle`}
                 />
               </button>
             </th>
@@ -126,12 +139,15 @@ export default function LeaderboardTable({
                   <td className="py-3 px-6">
                     <div className="h-5 w-16 bg-[#20222a] rounded animate-pulse"></div>
                   </td>
+                  <td className="py-3 px-6">
+                    <div className="h-5 w-14 bg-[#20222a] rounded animate-pulse"></div>
+                  </td>
                 </tr>
               ))}
             </>
           ) : users.length === 0 ? (
             <tr>
-              <td colSpan={5} className="py-12 text-center text-[#6e7787]">
+              <td colSpan={6} className="py-12 text-center text-[#6e7787]">
                 {searchQuery
                   ? `No users found matching "${searchQuery}"`
                   : "No users found"}
@@ -142,7 +158,7 @@ export default function LeaderboardTable({
               <tr
                 key={user.username}
                 onClick={() => onUserClick(user.username)}
-                className="bg-background hover:bg-[#171c29] transition-colors cursor-pointer"
+                className="bg-background hover:bg-[#171a22] transition-colors duration-100 cursor-pointer"
               >
                 <td className="py-3 px-6 text-sm font-medium text-white">
                   {formatRank(user.rank)}
@@ -175,6 +191,13 @@ export default function LeaderboardTable({
                   {typeof user.socialCredit === "number"
                     ? user.socialCredit.toLocaleString()
                     : user.socialCredit}
+                </td>
+                <td className="py-3 px-6 text-sm text-white">
+                  {user.pageViews === undefined ? (
+                    <span className="text-[#6e7787]">–</span>
+                  ) : (
+                    user.pageViews.toLocaleString()
+                  )}
                 </td>
               </tr>
             ))

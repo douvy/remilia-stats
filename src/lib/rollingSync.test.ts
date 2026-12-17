@@ -50,6 +50,16 @@ test('builds the leaderboard sorted by beetles with shared ranks', () => {
   assert.deepEqual(board.map(u => [u.username, u.socialCreditRank]), [['b', 3], ['a', 1], ['c', 2], ['d', 4]]);
 });
 
+test('ranks page views, counting a user with no view count as 0', () => {
+  const board = buildLeaderboard({
+    a: { at: 1, stats: { ...stats('a', 10), pageViews: 50 } },
+    b: { at: 1, stats: { ...stats('b', 30), pageViews: 900 } },
+    c: { at: 1, stats: stats('c', 20) },
+  });
+  assert.deepEqual(board.map(u => [u.username, u.pageViewsRank]), [['b', 1], ['c', 3], ['a', 2]]);
+  assert.equal(board[1].pageViews, undefined);
+});
+
 test('leaves out deleted users and users never fetched, keeps users whose last fetch failed', () => {
   const board = buildLeaderboard({
     gone: { at: 5, gone: true, stats: stats('gone', 99) },
