@@ -113,6 +113,7 @@ const MIN_EXPECTED_USERS = 6500;
 async function fetchFriendsPage(seedUser: string, page: number, deadline: number): Promise<Response | null> {
   const maxRetries = 5;
   let retries = 0;
+  let retriedForbidden = false;
 
   while (true) {
     const response = await fetch(`https://www.remilia.net/api/profile/friends?username=${seedUser}&page=${page}&limit=${FRIENDS_PAGE_SIZE}`, {
@@ -122,6 +123,15 @@ async function fetchFriendsPage(seedUser: string, page: number, deadline: number
       },
       signal: AbortSignal.timeout(30000),
     });
+
+    // From Vercel the first request of a run is often refused with a 403 and
+    // the next one goes through, which stopped the first seed on page 1
+    // every run. One retry after a short pause covers it.
+    if (response.status === 403 && !retriedForbidden) {
+      retriedForbidden = true;
+      await sleep(2000);
+      continue;
+    }
 
     if (response.status !== 429 || retries >= maxRetries) return response;
 
